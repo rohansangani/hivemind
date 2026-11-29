@@ -53,7 +53,7 @@ export interface EnrichOptions {
   getleadsTopUp?: boolean;
   /** Which provider runs first at every step (company page, ICP people, emails, phones); the other fills the gaps. New jobs: "getleads". Missing = "blitz" (jobs started before the switch). */
   primary?: "getleads" | "blitz";
-  /** GetLeads-first: Blitz searches only the companies where GetLeads found fewer than this many ICP people. Default 3. */
+  /** GetLeads-first: when set, Blitz skips companies where GetLeads found at least this many ICP people. Unset (default) = Blitz searches every resolved company. */
   blitzBelow?: number;
   anymailFallback: boolean;   // step 5
   anymailVerify: boolean;     // step 6b
@@ -465,7 +465,8 @@ async function runPhaseBatch(job: EnrichJobRow, phase: EnrichPhase, left: () => 
     }
     // Everyone in the batch is marked tried (found or not).
     // GetLeads-first: companies it covered well (>= blitzBelow people) are done — Blitz only searches the rest.
-    const below = Math.max(1, Number(job.options.blitzBelow) || 3);
+    // No threshold (the default now): Blitz searches every resolved company after GetLeads. A job can still set blitzBelow to skip Blitz where GetLeads found enough.
+    const below = Number(job.options.blitzBelow) > 0 ? Number(job.options.blitzBelow) : Infinity;
     await upsertGrouped("enrich2_companies", cos.map((x) => {
       const n = kept.get(x.id) || 0;
       return { id: x.id, job_id: id, domain: x.domain, getleads_icp_tried: true, ...(glPrimary ? { gl_people: n, ...(x.status === "resolved" && n >= below ? { status: "searched", people_found: n } : {}) } : {}) };
