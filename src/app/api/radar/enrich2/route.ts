@@ -62,6 +62,8 @@ export async function POST(req: NextRequest) {
         getleadsFallback: o.getleadsFallback !== false,
         getleadsIcp: o.getleadsIcp !== false,
         getleadsTopUp: o.getleadsTopUp !== false,
+        primary: o.primary === "blitz" ? "blitz" : "getleads",
+        blitzBelow: Math.min(100, Math.max(1, Number(o.blitzBelow) || 3)),
         anymailFallback: o.anymailFallback !== false,
         anymailVerify: o.anymailVerify !== false,
         phones: o.phones === true,

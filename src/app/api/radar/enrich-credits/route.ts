@@ -51,6 +51,20 @@ export async function GET(req: NextRequest) {
     } catch (e) { return { label: "Apify", value: null, error: (e as Error).message || "Couldn't reach Apify" }; }
   };
 
-  const items = await Promise.all([blitz(), anymail(), apify()]);
+  // GetLeads is on an unlimited plan: no credit balance, a daily fair-use budget (rows) that resets at 00:00 UTC — show what's left of today's.
+  const getleads = async (): Promise<Item> => {
+    const key = (process.env.GETLEADS_API_KEY || "").trim();
+    if (!key) return { label: "GetLeads", value: null, error: "GETLEADS_API_KEY is not set" };
+    try {
+      const r = await fetch("https://app.getleads.io/api/v1/usage/fair-use", { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15000), cache: "no-store" });
+      if (!r.ok) return { label: "GetLeads", value: null, error: r.status === 401 ? "GetLeads rejected the API key" : `GetLeads answered ${r.status}` };
+      const d = (await r.json()) as { daily?: { cap?: number; used?: number; remaining?: number }; monthly?: { cap?: number; remaining?: number } };
+      const left = d.daily?.remaining, cap = d.daily?.cap;
+      if (left == null) return { label: "GetLeads", value: null, error: "GetLeads didn't report usage" };
+      return { label: "GetLeads", value: left.toLocaleString("en-US"), hint: `of ${(cap ?? 0).toLocaleString("en-US")} rows today · resets 00:00 UTC${d.monthly?.remaining != null ? ` · ${d.monthly.remaining.toLocaleString("en-US")} left this month` : ""}`, low: cap ? left < cap * 0.1 : false };
+    } catch (e) { return { label: "GetLeads", value: null, error: (e as Error).message || "Couldn't reach GetLeads" }; }
+  };
+
+  const items = await Promise.all([getleads(), blitz(), anymail(), apify()]);
   return NextResponse.json({ items });
 }

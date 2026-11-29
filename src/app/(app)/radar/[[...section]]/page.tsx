@@ -4297,7 +4297,7 @@ interface EnrichJobRow {
 
 interface Enrich2Job {
   id: number; label: string; vertical: string; created_by: string | null; status: string; phase: string; stage: string | null;
-  options: { maxPerCompany: number; getleadsFallback?: boolean; getleadsIcp?: boolean; getleadsTopUp?: boolean; anymailFallback: boolean; anymailVerify: boolean; phones: boolean; excludeSupportHrFinance: boolean; useRadarFirst?: boolean; apifyFallback?: boolean };
+  options: { maxPerCompany: number; getleadsFallback?: boolean; getleadsIcp?: boolean; getleadsTopUp?: boolean; primary?: "getleads" | "blitz"; blitzBelow?: number; anymailFallback: boolean; anymailVerify: boolean; phones: boolean; excludeSupportHrFinance: boolean; useRadarFirst?: boolean; apifyFallback?: boolean };
   counts: Record<string, number | Record<string, number>>; error: string | null; created_at: string; updated_at: string;
 }
 interface Enrich2Person {
@@ -4307,6 +4307,7 @@ interface Enrich2Person {
 }
 interface Enrich2Input { domain: string; brand?: string; linkedin?: string; altDomains?: string[] }
 
+const ENRICH2_PHASES_GL = ["reuse", "resolve", "getleadsicp", "search", "getleads", "email", "anymail", "debounce", "verify", "getleadsphone", "phone", "save", "done"];
 const ENRICH2_PHASES = ["reuse", "resolve", "search", "getleadsicp", "email", "getleads", "anymail", "debounce", "verify", "phone", "getleadsphone", "save", "done"];
 
 const ENRICH_MAX_PER_JOB = 5000; // keep in step with the cap in api/radar/enrich2/route.ts
@@ -4333,6 +4334,8 @@ function EnrichV2Section() {
   const [csvCompanies, setCsvCompanies] = useState<Enrich2Input[]>([]);
   const [csvName, setCsvName] = useState("");
   const [maxPer, setMaxPer] = useState(25);
+  const [primary, setPrimary] = useState<"getleads" | "blitz">("getleads");
+  const [blitzBelow, setBlitzBelow] = useState(3);
   const [anymailFallback, setAnymailFallback] = useState(true);
   const [getleadsFallback, setGetleadsFallback] = useState(true);
   const [getleadsIcp, setGetleadsIcp] = useState(true);
@@ -4468,7 +4471,7 @@ function EnrichV2Section() {
     if (!confirm(`Enrich ${companies.length.toLocaleString()} compan${companies.length === 1 ? "y" : "ies"}?${splitNote}\n\nUp to ${maxPer} contacts each → up to ~${credits.toLocaleString()} Blitz records for people, plus 1 per email found. Debounce and Anymail charges apply per email.`)) return;
     setStarting(true);
     try {
-      const options = { maxPerCompany: maxPer, getleadsFallback, getleadsIcp, getleadsTopUp, anymailFallback, anymailVerify, phones, excludeSupportHrFinance: excludeShf, apifyFallback, useRadarFirst, countries: splitList(countriesText), cities: splitList(citiesText) };
+      const options = { maxPerCompany: maxPer, primary, blitzBelow, getleadsFallback, getleadsIcp, getleadsTopUp, anymailFallback, anymailVerify, phones, excludeSupportHrFinance: excludeShf, apifyFallback, useRadarFirst, countries: splitList(countriesText), cities: splitList(citiesText) };
       const size = Math.ceil(companies.length / parts);
       const started: Enrich2Job[] = [];
       for (let i = 0; i < parts; i++) {
@@ -4568,6 +4571,21 @@ function EnrichV2Section() {
               {[10, 25, 50, 100].map((v) => <option key={v} value={v}>{v}</option>)}
             </select>
           </div>
+          <div style={{ width: 260 }}>
+            <label className="text-[12px] font-medium text-[var(--hm-text-secondary)] mb-1.5 block">Primary source</label>
+            <select value={primary} onChange={(e) => setPrimary(e.target.value as "getleads" | "blitz")}>
+              <option value="getleads">GetLeads first, Blitz fills gaps</option>
+              <option value="blitz">Blitz first, GetLeads fills gaps</option>
+            </select>
+          </div>
+          {primary === "getleads" && (
+            <div style={{ width: 230 }}>
+              <label className="text-[12px] font-medium text-[var(--hm-text-secondary)] mb-1.5 block" title="Blitz searches a company only when GetLeads found fewer ICP people than this">Use Blitz when GetLeads finds fewer than</label>
+              <select value={blitzBelow} onChange={(e) => setBlitzBelow(Number(e.target.value))}>
+                {[1, 2, 3, 5, 10, 25].map((v) => <option key={v} value={v}>{v} {v === 1 ? "person" : "people"}</option>)}
+              </select>
+            </div>
+          )}
         </div>
 
         <div className="rounded-xl border border-[var(--hm-border)] p-4">
@@ -4659,8 +4677,9 @@ function EnrichV2Section() {
                 : job.status === "done" ? { t: "Done", c: "bg-[var(--tag-green-bg)] text-[var(--tag-green-fg)]" }
                 : job.status === "error" ? { t: "Error", c: "bg-[var(--tag-red-bg)] text-[var(--tag-red-fg)]" }
                 : { t: "Stopped", c: "bg-[var(--tag-gray-bg)] text-[var(--tag-gray-fg)]" };
-              const phaseIdx = ENRICH2_PHASES.indexOf(job.phase);
               const o = job.options;
+              const PH = o.primary === "getleads" ? ENRICH2_PHASES_GL : ENRICH2_PHASES;
+              const phaseIdx = PH.indexOf(job.phase);
               const pct = (a: number, b: number) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0);
               const steps = [
                 { key: "reuse", label: "Already in Radar", on: o.useRadarFirst !== false, value: `${fmt(n("from_radar_people"))} contacts`, p: phaseIdx > 0 || job.status === "done" ? 100 : 0,
@@ -4671,9 +4690,9 @@ function EnrichV2Section() {
                   sub: `${fmt(n("searched"))}/${fmt(n("resolved"))} companies · P1 ${fmt(n("phase1"))} · P2 ${fmt(n("phase2"))} · ${fmt(n("dropped"))} filtered out` },
                 { key: "email", label: "Blitz emails", on: true, value: `${fmt(n("email_blitz"))} found`, p: pct(n("email_tried"), n("email_eligible")),
                   sub: `${fmt(n("email_tried"))}/${fmt(n("email_eligible"))} looked up` },
-                { key: "getleadsicp", label: "GetLeads ICP search", on: o.getleadsIcp !== false && (n("getleads_icp_cos") > 0 || job.status === "running" && phaseIdx <= ENRICH2_PHASES.indexOf("getleadsicp")), value: `${fmt(n("getleads_icp_people"))} people`, p: phaseIdx > ENRICH2_PHASES.indexOf("getleadsicp") || job.status === "done" ? 100 : 0,
+                { key: "getleadsicp", label: "GetLeads ICP search", on: o.getleadsIcp !== false && (n("getleads_icp_cos") > 0 || job.status === "running" && phaseIdx <= PH.indexOf("getleadsicp")), value: `${fmt(n("getleads_icp_people"))} people`, p: phaseIdx > PH.indexOf("getleadsicp") || job.status === "done" ? 100 : 0,
                   sub: `${fmt(n("getleads_icp_cos"))} companies Blitz missed · searched by domain` },
-                { key: "getleads", label: "GetLeads.io", on: o.getleadsFallback !== false && (n("getleads_tried") > 0 || job.status === "running" && phaseIdx <= ENRICH2_PHASES.indexOf("getleads")), value: `${fmt(n("email_getleads"))} found`, p: pct(n("getleads_tried"), Math.max(0, n("kept") - n("email_blitz"))),
+                { key: "getleads", label: "GetLeads.io", on: o.getleadsFallback !== false && (n("getleads_tried") > 0 || job.status === "running" && phaseIdx <= PH.indexOf("getleads")), value: `${fmt(n("email_getleads"))} found`, p: pct(n("getleads_tried"), Math.max(0, n("kept") - n("email_blitz"))),
                   sub: `${fmt(n("getleads_tried"))} searched (Blitz misses) · by LinkedIn URL` },
                 { key: "anymail", label: "Anymail Finder", on: o.anymailFallback, value: `${fmt(n("email_anymail"))} found`, p: pct(n("anymail_tried"), Math.max(0, n("kept") - n("email_blitz") - n("email_getleads"))),
                   sub: `${fmt(n("anymail_tried"))} searched (Blitz misses)` },
@@ -4684,10 +4703,10 @@ function EnrichV2Section() {
                   sub: `${fmt(n("verified"))}/${fmt(Math.max(0, n("verify_eligible")))} left after Debounce · ${fmt(n("verify_valid"))} valid → safe · ${fmt(n("verify_invalid"))} invalid · ${fmt(n("verify_risky"))} still risky${n("verify_eligible") > n("verified") ? ` · ${fmt(n("verify_eligible") - n("verified"))} not checked (keep Debounce's result)` : ""}` },
                 { key: "phone", label: "Phones", on: o.phones, value: `${fmt(n("phones"))} found`, p: pct(n("phone_tried"), n("email_eligible")),
                   sub: `${fmt(n("phone_tried"))}/${fmt(n("email_eligible"))} looked up` },
-                                { key: "getleadsphone", label: "GetLeads phones", on: o.phones && o.getleadsFallback !== false && (n("getleads_phone_tried") > 0 || job.status === "running" && phaseIdx <= ENRICH2_PHASES.indexOf("getleadsphone")), value: `${fmt(n("phone_getleads"))} found`, p: pct(n("getleads_phone_tried"), Math.max(0, n("email_eligible") - n("phones") + n("phone_getleads"))),
+                                { key: "getleadsphone", label: "GetLeads phones", on: o.phones && o.getleadsFallback !== false && (n("getleads_phone_tried") > 0 || job.status === "running" && phaseIdx <= PH.indexOf("getleadsphone")), value: `${fmt(n("phone_getleads"))} found`, p: pct(n("getleads_phone_tried"), Math.max(0, n("email_eligible") - n("phones") + n("phone_getleads"))),
                   sub: `${fmt(n("getleads_phone_tried"))} looked up (Blitz misses) · mobile / direct dial` },
                 { key: "save", label: "Saved to Radar", on: true, value: `${fmt(n("saved"))} / ${fmt(n("kept"))}`, p: pct(n("saved"), n("kept")), sub: `${job.vertical} vertical` },
-              ];
+              ].sort((x, y) => PH.indexOf(x.key) - PH.indexOf(y.key));
               return (
                 <>
                   <div className="px-4 py-3 flex items-center gap-3 flex-wrap border-b border-[var(--hm-border)]">
@@ -4716,7 +4735,7 @@ function EnrichV2Section() {
                   </p>
                   <div className="grid gap-2 p-4 grid-cols-2 lg:grid-cols-4">
                     {steps.map((st, i) => {
-                      const idx = ENRICH2_PHASES.indexOf(st.key);
+                      const idx = PH.indexOf(st.key);
                       const active = running && st.key === job.phase;
                       const doneStep = idx < phaseIdx || job.status === "done";
                       return (
@@ -4821,7 +4840,7 @@ function EnrichCredits() {
   useEffect(() => { load(); }, [load]);
   return (
     <div className="flex items-center justify-end flex-wrap gap-x-5 gap-y-1 px-5 py-2 border-b border-[var(--hm-border)] bg-[var(--hm-bg-secondary)] text-[12px]">
-      {err ? <span className="text-[var(--tag-red-fg)]">{err}</span> : (items || [{ label: "Blitz" }, { label: "Anymail" }, { label: "Apify" }] as It[]).map((it) => (
+      {err ? <span className="text-[var(--tag-red-fg)]">{err}</span> : (items || [{ label: "GetLeads" }, { label: "Blitz" }, { label: "Anymail" }, { label: "Apify" }] as It[]).map((it) => (
         <span key={it.label} className="inline-flex items-center gap-1.5" title={it.error || it.hint || ""}>
           <span className="text-[var(--hm-text-tertiary)]">{it.label}</span>
           {it.error ? <span className="text-[var(--tag-red-fg)]">unavailable</span>
