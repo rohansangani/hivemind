@@ -50,3 +50,80 @@ export async function getleadsEmailsByLinkedin(urls: string[]): Promise<Map<stri
   }
   return out;
 }
+
+/* ── Company LinkedIn page by domain (Enrich step 1, after Blitz / Snov, before Apify) ─────────────────────────── */
+
+const hdrs = (key: string) => ({ Authorization: `Bearer ${key}`, "Content-Type": "application/json" });
+const bareDomain = (d: string) => d.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[/?#\s]/)[0];
+
+/** Company LinkedIn page + name for up to 100 domains in ONE request (company search by domains). domain → { url, name }. */
+export async function getleadsCompanyLinkedinByDomain(domains: string[]): Promise<Map<string, { url: string; name: string | null }>> {
+  const out = new Map<string, { url: string; name: string | null }>();
+  const key = getleadsKey();
+  if (!key || !domains.length) return out;
+  try {
+    const r = await fetch(`${BASE}/api/v1/companies/search`, {
+      method: "POST", headers: hdrs(key), signal: AbortSignal.timeout(60000),
+      body: JSON.stringify({ filters: { domains: domains.slice(0, 100) }, columns: ["company_name", "company_domain", "company_linkedin_url"], limit: 100 }),
+    });
+    if (r.status === 401) throw new Error("GetLeads rejected the API key (401) — check GETLEADS_API_KEY");
+    if (!r.ok) return out;
+    const j = (await r.json().catch(() => null)) as { companies?: { co_name?: string; org_domain?: string; current_company_linkedin_url?: string }[] } | null;
+    for (const c of j?.companies || []) {
+      const d = bareDomain(String(c.org_domain || "")), url = String(c.current_company_linkedin_url || "").trim();
+      if (d && /linkedin\.com\/company\//i.test(url)) out.set(d, { url, name: c.co_name || null });
+    }
+  } catch (e) {
+    if (/GetLeads/.test((e as Error).message)) throw e;
+  }
+  return out;
+}
+
+/* ── ICP contacts for companies Blitz found nobody at (Enrich step 2b) ──────────────────────────────────────── */
+
+export interface GetleadsPerson {
+  domain: string; fullName: string | null; firstName: string | null; lastName: string | null; title: string | null;
+  linkedin: string | null; email: string | null; emailStatus: string | null; country: string | null; city: string | null;
+}
+
+/**
+ * People at the given company domains whose current title is one of `titles` (OR) — one request per page, all companies in
+ * the batch together. `perCompany` caps people per company (GetLeads applies it before we classify, so ask for a few more
+ * than needed and trim afterwards). Location filters use full English country names / exact city names.
+ */
+export async function getleadsContactsByDomains(
+  domains: string[], titles: string[], opts: { perCompany: number; countries?: string[]; cities?: string[]; excludeTitles?: string[] },
+): Promise<GetleadsPerson[]> {
+  const out: GetleadsPerson[] = [];
+  const key = getleadsKey();
+  if (!key || !domains.length) return out;
+  const filters: Record<string, unknown> = { domains: domains.slice(0, 100), job_titles: titles };
+  if (opts.countries?.length) filters.countries = opts.countries;
+  if (opts.cities?.length) filters.cities = opts.cities;
+  if (opts.excludeTitles?.length) filters.exclude_job_titles = opts.excludeTitles;
+  let offset = 0;
+  for (let page = 0; page < 6; page++) {
+    let r: Response;
+    try {
+      r = await fetch(`${BASE}/api/v1/contacts/search`, {
+        method: "POST", headers: hdrs(key), signal: AbortSignal.timeout(90000),
+        body: JSON.stringify({ filters, columns: ["full_name", "first_name", "last_name", "current_title", "work_email", "email_status", "linkedin_url", "company_domain", "contact_country", "contact_city"], max_per_company: Math.min(100, Math.max(1, opts.perCompany)), limit: 1000, offset }),
+      });
+    } catch { break; }
+    if (r.status === 401) throw new Error("GetLeads rejected the API key (401) — check GETLEADS_API_KEY");
+    if (r.status === 402) throw new Error("GetLeads: plan credit / fair-use budget reached (402)");
+    if (r.status === 429) break;
+    if (!r.ok) break;
+    const j = (await r.json().catch(() => null)) as { contacts?: Record<string, unknown>[]; has_more?: boolean; next_offset?: number } | null;
+    for (const c of j?.contacts || []) {
+      const s = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+      out.push({
+        domain: bareDomain(String(c.company_domain || "")), fullName: s(c.full_name), firstName: s(c.first_name), lastName: s(c.last_name), title: s(c.current_title),
+        linkedin: s(c.linkedin_url), email: s(c.work_email)?.toLowerCase() || null, emailStatus: s(c.email_status), country: s(c.contact_country), city: s(c.contact_city),
+      });
+    }
+    if (!j?.has_more || j.next_offset == null) break;
+    offset = j.next_offset;
+  }
+  return out;
+}
