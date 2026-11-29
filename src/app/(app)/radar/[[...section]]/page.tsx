@@ -4540,8 +4540,8 @@ function EnrichV2Section() {
       <div className="px-5 py-4 border-b border-[var(--hm-border)]">
         <h2 className="text-[14px] font-semibold text-[var(--hm-text)]">Enrich companies</h2>
         <p className="text-[12.5px] text-[var(--hm-text-tertiary)] mt-0.5">
-          Give company domains — Radar finds each company&apos;s LinkedIn page, pulls ICP contacts with <strong>Blitz</strong> (7 title tiers), finds emails
-          with Blitz, then <strong>GetLeads.io</strong> and <strong>Anymail Finder</strong>, validates every email with <strong>Debounce</strong>, re-checks Risky/Unknown with Anymail, and saves it all to Radar.
+          Give company domains — Radar finds each company&apos;s LinkedIn page, pulls ICP contacts (7 title tiers), finds emails and phones with <strong>GetLeads.io</strong> first and <strong>Blitz</strong>
+          filling the gaps (switchable below), then <strong>Anymail Finder</strong> for what&apos;s still missing, validates every email with <strong>Debounce</strong>, re-checks Risky/Unknown with Anymail, and saves it all to Radar.
         </p>
       </div>
       <EnrichCredits />
@@ -4630,14 +4630,14 @@ function EnrichV2Section() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           {toggle(useRadarFirst, setUseRadarFirst, "Use what's already in Radar first", "Domains Radar already has contacts for are taken as-is (status, phone, LinkedIn) — only the gaps and unknown domains are enriched")}
-          {toggle(getleadsIcp, setGetleadsIcp, "GetLeads.io for companies Blitz misses", "Finds the company LinkedIn page by domain, and ICP contacts (same titles) at companies Blitz found nobody at · no per-record credit")}
-          {toggle(getleadsTopUp, setGetleadsTopUp, "GetLeads.io top-up for thin companies", "Also fills open slots at companies where Blitz found fewer people than your max per company (senior ICP titles only) · needs the toggle above")}
-          {toggle(getleadsFallback, setGetleadsFallback, "GetLeads.io for missing emails", "LinkedIn URL lookup right after Blitz, for whoever Blitz has no email for · fair-use budget, no per-email credit")}
-          {toggle(anymailFallback, setAnymailFallback, "Anymail Finder for missing emails", "LinkedIn URL search for whoever Blitz missed · 1 credit per email found")}
+          {toggle(getleadsIcp, setGetleadsIcp, primary === "getleads" ? "GetLeads.io first for company page + ICP people" : "GetLeads.io for companies Blitz misses", primary === "getleads" ? "Company LinkedIn page by domain, then ICP contacts by domain (same titles) for every company — Blitz only fills the companies GetLeads covers thinly · no per-record credit" : "Finds the company LinkedIn page by domain, and ICP contacts (same titles) at companies Blitz found nobody at · no per-record credit")}
+          {primary === "blitz" && toggle(getleadsTopUp, setGetleadsTopUp, "GetLeads.io top-up for thin companies", "Also fills open slots at companies where Blitz found fewer people than your max per company (senior ICP titles only) · needs the toggle above")}
+          {toggle(getleadsFallback, setGetleadsFallback, primary === "getleads" ? "GetLeads.io first for emails + phones" : "GetLeads.io for missing emails + phones", primary === "getleads" ? "LinkedIn URL lookup before Blitz, for people GetLeads' search had no email / phone for · fair-use budget, no per-email credit" : "LinkedIn URL lookup right after Blitz, for whoever Blitz has no email / phone for · fair-use budget, no per-email credit")}
+          {toggle(anymailFallback, setAnymailFallback, "Anymail Finder for missing emails", "LinkedIn URL search for whoever GetLeads and Blitz missed · 1 credit per email found")}
           {toggle(anymailVerify, setAnymailVerify, "Anymail verify what's still Risky / Unknown", "Second pass on whatever Debounce called Risky / Unknown · 0.2 credit each")}
-          {toggle(apifyFallback, setApifyFallback, "Apify LinkedIn finder for companies Blitz misses", "Second pass for domains Blitz can't match · ~$0.009 per company page found, nothing for misses")}
+          {toggle(apifyFallback, setApifyFallback, "Apify LinkedIn finder for companies still missing", "Last pass for domains GetLeads and Blitz can't match · ~$0.009 per company page found, nothing for misses")}
           {toggle(excludeShf, setExcludeShf, "Drop HR & finance titles", "Interns, trainees, students and junior support are always dropped")}
-          {toggle(phones, setPhones, "Find phone numbers (Blitz, then GetLeads.io)", "Needs a LinkedIn URL · ~12–15% hit on Indian lists, ~30% on US")}
+          {toggle(phones, setPhones, primary === "getleads" ? "Find phone numbers (GetLeads.io, then Blitz)" : "Find phone numbers (Blitz, then GetLeads.io)", "Needs a LinkedIn URL · ~12–15% hit on Indian lists, ~30% on US")}
         </div>
 
         <div className="rounded-lg border border-[var(--hm-border)]">
