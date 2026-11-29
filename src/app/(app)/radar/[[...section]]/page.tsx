@@ -4297,7 +4297,7 @@ interface EnrichJobRow {
 
 interface Enrich2Job {
   id: number; label: string; vertical: string; created_by: string | null; status: string; phase: string; stage: string | null;
-  options: { maxPerCompany: number; getleadsFallback?: boolean; getleadsIcp?: boolean; anymailFallback: boolean; anymailVerify: boolean; phones: boolean; excludeSupportHrFinance: boolean; useRadarFirst?: boolean; apifyFallback?: boolean };
+  options: { maxPerCompany: number; getleadsFallback?: boolean; getleadsIcp?: boolean; getleadsTopUp?: boolean; anymailFallback: boolean; anymailVerify: boolean; phones: boolean; excludeSupportHrFinance: boolean; useRadarFirst?: boolean; apifyFallback?: boolean };
   counts: Record<string, number | Record<string, number>>; error: string | null; created_at: string; updated_at: string;
 }
 interface Enrich2Person {
@@ -4307,7 +4307,7 @@ interface Enrich2Person {
 }
 interface Enrich2Input { domain: string; brand?: string; linkedin?: string; altDomains?: string[] }
 
-const ENRICH2_PHASES = ["reuse", "resolve", "search", "getleadsicp", "email", "getleads", "anymail", "debounce", "verify", "phone", "save", "done"];
+const ENRICH2_PHASES = ["reuse", "resolve", "search", "getleadsicp", "email", "getleads", "anymail", "debounce", "verify", "phone", "getleadsphone", "save", "done"];
 
 const ENRICH_MAX_PER_JOB = 5000; // keep in step with the cap in api/radar/enrich2/route.ts
 async function enrich2Call<T = Record<string, unknown>>(body: Record<string, unknown>): Promise<T> {
@@ -4336,6 +4336,7 @@ function EnrichV2Section() {
   const [anymailFallback, setAnymailFallback] = useState(true);
   const [getleadsFallback, setGetleadsFallback] = useState(true);
   const [getleadsIcp, setGetleadsIcp] = useState(true);
+  const [getleadsTopUp, setGetleadsTopUp] = useState(true);
   const [anymailVerify, setAnymailVerify] = useState(true);
   const [phones, setPhones] = useState(true);
   const [apifyFallback, setApifyFallback] = useState(true);
@@ -4467,7 +4468,7 @@ function EnrichV2Section() {
     if (!confirm(`Enrich ${companies.length.toLocaleString()} compan${companies.length === 1 ? "y" : "ies"}?${splitNote}\n\nUp to ${maxPer} contacts each → up to ~${credits.toLocaleString()} Blitz records for people, plus 1 per email found. Debounce and Anymail charges apply per email.`)) return;
     setStarting(true);
     try {
-      const options = { maxPerCompany: maxPer, getleadsFallback, getleadsIcp, anymailFallback, anymailVerify, phones, excludeSupportHrFinance: excludeShf, apifyFallback, useRadarFirst, countries: splitList(countriesText), cities: splitList(citiesText) };
+      const options = { maxPerCompany: maxPer, getleadsFallback, getleadsIcp, getleadsTopUp, anymailFallback, anymailVerify, phones, excludeSupportHrFinance: excludeShf, apifyFallback, useRadarFirst, countries: splitList(countriesText), cities: splitList(citiesText) };
       const size = Math.ceil(companies.length / parts);
       const started: Enrich2Job[] = [];
       for (let i = 0; i < parts; i++) {
@@ -4612,12 +4613,13 @@ function EnrichV2Section() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           {toggle(useRadarFirst, setUseRadarFirst, "Use what's already in Radar first", "Domains Radar already has contacts for are taken as-is (status, phone, LinkedIn) — only the gaps and unknown domains are enriched")}
           {toggle(getleadsIcp, setGetleadsIcp, "GetLeads.io for companies Blitz misses", "Finds the company LinkedIn page by domain, and ICP contacts (same titles) at companies Blitz found nobody at · no per-record credit")}
+          {toggle(getleadsTopUp, setGetleadsTopUp, "GetLeads.io top-up for thin companies", "Also fills open slots at companies where Blitz found fewer people than your max per company (senior ICP titles only) · needs the toggle above")}
           {toggle(getleadsFallback, setGetleadsFallback, "GetLeads.io for missing emails", "LinkedIn URL lookup right after Blitz, for whoever Blitz has no email for · fair-use budget, no per-email credit")}
           {toggle(anymailFallback, setAnymailFallback, "Anymail Finder for missing emails", "LinkedIn URL search for whoever Blitz missed · 1 credit per email found")}
           {toggle(anymailVerify, setAnymailVerify, "Anymail verify what's still Risky / Unknown", "Second pass on whatever Debounce called Risky / Unknown · 0.2 credit each")}
           {toggle(apifyFallback, setApifyFallback, "Apify LinkedIn finder for companies Blitz misses", "Second pass for domains Blitz can't match · ~$0.009 per company page found, nothing for misses")}
           {toggle(excludeShf, setExcludeShf, "Drop HR & finance titles", "Interns, trainees, students and junior support are always dropped")}
-          {toggle(phones, setPhones, "Find phone numbers (Blitz)", "Needs a LinkedIn URL · ~12–15% hit on Indian lists, ~30% on US")}
+          {toggle(phones, setPhones, "Find phone numbers (Blitz, then GetLeads.io)", "Needs a LinkedIn URL · ~12–15% hit on Indian lists, ~30% on US")}
         </div>
 
         <div className="rounded-lg border border-[var(--hm-border)]">
@@ -4682,6 +4684,8 @@ function EnrichV2Section() {
                   sub: `${fmt(n("verified"))}/${fmt(Math.max(0, n("verify_eligible")))} left after Debounce · ${fmt(n("verify_valid"))} valid → safe · ${fmt(n("verify_invalid"))} invalid · ${fmt(n("verify_risky"))} still risky${n("verify_eligible") > n("verified") ? ` · ${fmt(n("verify_eligible") - n("verified"))} not checked (keep Debounce's result)` : ""}` },
                 { key: "phone", label: "Phones", on: o.phones, value: `${fmt(n("phones"))} found`, p: pct(n("phone_tried"), n("email_eligible")),
                   sub: `${fmt(n("phone_tried"))}/${fmt(n("email_eligible"))} looked up` },
+                                { key: "getleadsphone", label: "GetLeads phones", on: o.phones && o.getleadsFallback !== false && (n("getleads_phone_tried") > 0 || job.status === "running" && phaseIdx <= ENRICH2_PHASES.indexOf("getleadsphone")), value: `${fmt(n("phone_getleads"))} found`, p: pct(n("getleads_phone_tried"), Math.max(0, n("email_eligible") - n("phones") + n("phone_getleads"))),
+                  sub: `${fmt(n("getleads_phone_tried"))} looked up (Blitz misses) · mobile / direct dial` },
                 { key: "save", label: "Saved to Radar", on: true, value: `${fmt(n("saved"))} / ${fmt(n("kept"))}`, p: pct(n("saved"), n("kept")), sub: `${job.vertical} vertical` },
               ];
               return (

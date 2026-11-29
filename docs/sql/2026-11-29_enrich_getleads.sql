@@ -2,3 +2,6 @@
 ALTER TABLE enrich2_people ADD COLUMN IF NOT EXISTS getleads_tried boolean NOT NULL DEFAULT false;
 -- GetLeads ICP search (step 2b): per-company marker so each company is checked once.
 ALTER TABLE enrich2_companies ADD COLUMN IF NOT EXISTS getleads_icp_tried boolean NOT NULL DEFAULT false;
+-- GetLeads phone step (after Blitz phone): per-person marker + where the phone came from.
+ALTER TABLE enrich2_people ADD COLUMN IF NOT EXISTS getleads_phone_tried boolean NOT NULL DEFAULT false;
+ALTER TABLE enrich2_people ADD COLUMN IF NOT EXISTS phone_source text;

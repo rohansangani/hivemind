@@ -61,6 +61,7 @@ export async function POST(req: NextRequest) {
         maxPerCompany: Math.min(100, Math.max(1, Number(o.maxPerCompany) || 25)),
         getleadsFallback: o.getleadsFallback !== false,
         getleadsIcp: o.getleadsIcp !== false,
+        getleadsTopUp: o.getleadsTopUp !== false,
         anymailFallback: o.anymailFallback !== false,
         anymailVerify: o.anymailVerify !== false,
         phones: o.phones === true,

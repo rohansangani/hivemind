@@ -15,16 +15,17 @@ export function normLinkedinKey(u: string): string {
 
 interface FromLinkedinItem {
   linkedinUrl?: string; success?: boolean; email?: string | null;
-  data?: { work_email?: string | null; email_status?: string | null; current_role_status?: string | null; linkedin_url?: string } | null;
+  data?: { work_email?: string | null; email_status?: string | null; current_role_status?: string | null; linkedin_url?: string; mobile_phone?: string | null; direct_dial?: string | null } | null;
 }
 
 /**
- * Work emails for up to 100 LinkedIn profiles. Returns normalised-LinkedIn-URL → email, only for matches that have a
- * work email and a current role (a former employer's mailbox would bounce). Verification is left to Debounce afterwards.
- * Throws on a rejected key / exhausted budget so the job surfaces it (same as Anymail); other failures return no hits.
+ * Work email and phone for up to 100 LinkedIn profiles (one request). Returns normalised-LinkedIn-URL → { email, phone } for
+ * matches with a CURRENT role (a former employer's mailbox / desk phone would be wrong). Phone = mobile, else direct dial.
+ * Verification is left to Debounce afterwards. Throws on a rejected key / exhausted budget so the job surfaces it (same as
+ * Anymail); other failures return no hits.
  */
-export async function getleadsEmailsByLinkedin(urls: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+export async function getleadsEnrichByLinkedin(urls: string[]): Promise<Map<string, { email: string | null; phone: string | null }>> {
+  const out = new Map<string, { email: string | null; phone: string | null }>();
   const key = getleadsKey();
   if (!key || !urls.length) return out;
   const items = urls.slice(0, 100).map((u) => ({ linkedin_url: u }));
@@ -41,13 +42,23 @@ export async function getleadsEmailsByLinkedin(urls: string[]): Promise<Map<stri
   if (!r.ok) return out;
   const j = (await r.json().catch(() => null)) as { results?: FromLinkedinItem[] } | null;
   for (const it of j?.results || []) {
-    const email = String(it.email || it.data?.work_email || "").trim().toLowerCase();
-    if (!it.success || !email || !email.includes("@")) continue;
+    if (!it.success) continue;
     const role = it.data?.current_role_status;
     if (role && role !== "ongoing") continue;
+    const e = String(it.email || it.data?.work_email || "").trim().toLowerCase();
+    const email = e.includes("@") ? e : null;
+    const ph = String(it.data?.mobile_phone || it.data?.direct_dial || "").trim();
+    const phone = ph.replace(/\D/g, "").length >= 7 ? ph : null;
     const k = normLinkedinKey(String(it.linkedinUrl || it.data?.linkedin_url || ""));
-    if (k) out.set(k, email);
+    if (k && (email || phone)) out.set(k, { email, phone });
   }
+  return out;
+}
+
+/** Work emails only (Enrich step 3b). */
+export async function getleadsEmailsByLinkedin(urls: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const [k, v] of await getleadsEnrichByLinkedin(urls)) if (v.email) out.set(k, v.email);
   return out;
 }
 

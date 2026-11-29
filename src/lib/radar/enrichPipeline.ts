@@ -17,6 +17,7 @@
  *   5 debounce  Debounce every email (≤4 concurrent, Debounce's own limit)
  *   6 verify    (optional) Anymail verify on everything Debounce didn't call Safe to Send / Invalid
  *   7 phone     (optional) Blitz phone by LinkedIn URL
+ *   7b getleadsphone (with phones on, default on, needs GETLEADS_API_KEY) GetLeads.io mobile / direct dial for whoever Blitz had no phone for
  *   8 save      into Radar (save_enrich2_job) under the job's vertical
  *
  * Runs in time-budgeted ticks (UI "advance" loop + a 1-minute cron), one tick per job at a time via a
@@ -25,15 +26,15 @@
  */
 import { radarSql, selectFrom, insertRows, patchByFilter } from "@/lib/radar/supabase";
 import { cleanCity } from "@/lib/radar/cityNames";
-import { getleadsConfigured, getleadsEmailsByLinkedin, normLinkedinKey, getleadsCompanyLinkedinByDomain, getleadsContactsByDomains, type GetleadsPerson } from "@/lib/radar/getleads";
+import { getleadsConfigured, getleadsEmailsByLinkedin, getleadsEnrichByLinkedin, normLinkedinKey, getleadsCompanyLinkedinByDomain, getleadsContactsByDomains, type GetleadsPerson } from "@/lib/radar/getleads";
 import { ISO_COUNTRY_NAMES } from "@/lib/radar/countryNames";
 import {
   blitzKey, mapPool, BLITZ_INFLIGHT, BlitzUnavailableError, blitzDomainToLinkedin, blitzCompanySearchByName,
   blitzWaterfallIcp, blitzWorkEmail, blitzPhone, type BlitzIcpTier, type BlitzIcpResult,
 } from "@/lib/radar/blitz";
 
-export type EnrichPhase = "reuse" | "resolve" | "search" | "getleadsicp" | "email" | "getleads" | "anymail" | "debounce" | "verify" | "phone" | "save" | "done";
-export const PHASES: EnrichPhase[] = ["reuse", "resolve", "search", "getleadsicp", "email", "getleads", "anymail", "debounce", "verify", "phone", "save", "done"];
+export type EnrichPhase = "reuse" | "resolve" | "search" | "getleadsicp" | "email" | "getleads" | "anymail" | "debounce" | "verify" | "phone" | "getleadsphone" | "save" | "done";
+export const PHASES: EnrichPhase[] = ["reuse", "resolve", "search", "getleadsicp", "email", "getleads", "anymail", "debounce", "verify", "phone", "getleadsphone", "save", "done"];
 
 
 export interface EnrichOptions {
@@ -42,6 +43,8 @@ export interface EnrichOptions {
   getleadsFallback?: boolean;
   /** Step 1 (company LinkedIn page by domain, before Apify) + step 2b (ICP contacts at companies Blitz found nobody at) via GetLeads.io. Default on (needs GETLEADS_API_KEY). */
   getleadsIcp?: boolean;
+  /** Step 2b also tops up companies where Blitz found fewer than maxPerCompany people (seniority tiers 1-6 only, fills the open slots). Default on (needs getleadsIcp). */
+  getleadsTopUp?: boolean;
   anymailFallback: boolean;   // step 5
   anymailVerify: boolean;     // step 6b
   phones: boolean;            // step 7
@@ -180,7 +183,7 @@ export async function refreshCounts(jobId: number): Promise<Record<string, unkno
       'methods', (SELECT COALESCE(jsonb_object_agg(m, n), '{}'::jsonb) FROM (SELECT resolve_method m, count(*) n FROM enrich2_companies WHERE job_id = ${jobId} AND resolve_method IS NOT NULL AND resolve_method <> 'radar_checked' GROUP BY 1) x),
       'people', p.total, 'from_radar_people', p.from_radar, 'kept', p.kept, 'dropped', p.dropped, 'phase1', p.p1, 'phase2', p.p2,
       'email_eligible', p.email_eligible, 'email_tried', p.email_tried, 'email_blitz', p.email_blitz,
-      'getleads_icp_cos', (SELECT count(*) FROM enrich2_companies WHERE job_id = ${jobId} AND getleads_icp_tried), 'getleads_icp_people', p.getleads_icp_people, 'getleads_tried', p.getleads_tried, 'email_getleads', p.email_getleads, 'snov_tried', p.snov_tried, 'email_snov', p.email_snov, 'anymail_tried', p.anymail_tried, 'email_anymail', p.email_anymail, 'with_email', p.with_email,
+      'getleads_icp_cos', (SELECT count(*) FROM enrich2_companies WHERE job_id = ${jobId} AND getleads_icp_tried), 'getleads_icp_people', p.getleads_icp_people, 'getleads_tried', p.getleads_tried, 'getleads_phone_tried', p.getleads_phone_tried, 'phone_getleads', p.phone_getleads, 'email_getleads', p.email_getleads, 'snov_tried', p.snov_tried, 'email_snov', p.email_snov, 'anymail_tried', p.anymail_tried, 'email_anymail', p.email_anymail, 'with_email', p.with_email,
       'debounced', p.debounced, 'db_safe', p.db_safe, 'db_risky', p.db_risky, 'db_invalid', p.db_invalid, 'db_unknown', p.db_unknown,
       'verify_eligible', p.verify_eligible, 'verified', p.verified, 'verify_valid', p.verify_valid,
       'snov_verify_tried', p.snov_verify_tried, 'snov_verified', p.snov_verified, 'snov_verify_valid', p.snov_verify_valid, 'snov_verify_invalid', p.snov_verify_invalid,
@@ -199,6 +202,8 @@ export async function refreshCounts(jobId: number): Promise<Record<string, unkno
       count(*) FILTER (WHERE dropped_reason IS NULL AND email_source = 'blitz') email_blitz,
       count(*) FILTER (WHERE dropped_reason IS NULL AND raw->>'src' = 'getleads') getleads_icp_people,
       count(*) FILTER (WHERE dropped_reason IS NULL AND getleads_tried) getleads_tried,
+      count(*) FILTER (WHERE dropped_reason IS NULL AND getleads_phone_tried) getleads_phone_tried,
+      count(*) FILTER (WHERE dropped_reason IS NULL AND phone_source = 'getleads') phone_getleads,
       count(*) FILTER (WHERE dropped_reason IS NULL AND email_source = 'getleads') email_getleads,
       count(*) FILTER (WHERE dropped_reason IS NULL AND snov_tried) snov_tried,
       count(*) FILTER (WHERE dropped_reason IS NULL AND email_source = 'snov') email_snov,
@@ -268,7 +273,7 @@ export async function runEnrichTick(jobId: number, budgetMs: number): Promise<bo
       if (did === "next") {
         const i = PHASES.indexOf(phase);
         phase = PHASES[i + 1];
-        while ((phase === "getleadsicp" && (job.options.getleadsIcp === false || !getleadsConfigured())) || (phase === "getleads" && (job.options.getleadsFallback === false || !getleadsConfigured())) || (phase === "anymail" && !job.options.anymailFallback) || (phase === "verify" && !job.options.anymailVerify) || (phase === "phone" && !job.options.phones)) {
+        while ((phase === "getleadsicp" && (job.options.getleadsIcp === false || !getleadsConfigured())) || (phase === "getleads" && (job.options.getleadsFallback === false || !getleadsConfigured())) || (phase === "anymail" && !job.options.anymailFallback) || (phase === "verify" && !job.options.anymailVerify) || (phase === "phone" && !job.options.phones) || (phase === "getleadsphone" && (!job.options.phones || job.options.getleadsFallback === false || !getleadsConfigured()))) {
           phase = PHASES[PHASES.indexOf(phase) + 1];
         }
         await patchByFilter("enrich2_jobs", `id=eq.${jobId}`, { phase, fail_count: 0 });
@@ -369,10 +374,13 @@ async function runPhaseBatch(job: EnrichJobRow, phase: EnrichPhase, left: () => 
   }
 
   if (phase === "getleadsicp") {
-    // Companies Blitz found no ICP people at (or never resolved) → GetLeads.io people search by domain.
-    const { rows } = await selectFrom("enrich2_companies", `select=id,domain&job_id=eq.${id}&getleads_icp_tried=is.false&or=(status.in.(unresolved,low,search_failed),and(status.eq.searched,people_found.eq.0))&order=id.asc&limit=100`);
+    // Companies Blitz found no ICP people at (or never resolved) → GetLeads.io people search by domain. With "top up" on, also the
+    // companies where Blitz found some people but fewer than the job's max per company: GetLeads fills the open slots (tiers 1-6 only).
+    const topUp = job.options.getleadsTopUp !== false;
+    const maxPer = job.options.maxPerCompany;
+    const { rows } = await selectFrom("enrich2_companies", `select=id,domain&job_id=eq.${id}&getleads_icp_tried=is.false&or=(status.in.(unresolved,low,search_failed),and(status.eq.searched,people_found.eq.0)${topUp ? `,and(status.eq.searched,people_found.gt.0,people_found.lt.${maxPer})` : ""})&order=id.asc&limit=100`);
     if (!rows.length) return "next";
-    await stage(`Step 2b · GetLeads.io ICP contacts for companies Blitz found nobody at — ${c.getleads_icp_cos || 0} companies checked, ${c.getleads_icp_people || 0} people found`, true);
+    await stage(`Step 2b · GetLeads.io ICP contacts for companies Blitz missed or only partly covered — ${c.getleads_icp_cos || 0} companies checked, ${c.getleads_icp_people || 0} people found`, true);
     const cos = rows as { id: number; domain: string }[];
     const found = await getleadsContactsByDomains(cos.map((x) => x.domain), GETLEADS_TITLES, {
       perCompany: Math.min(100, job.options.maxPerCompany * 3), countries: (job.options.countries || []).map((cc) => ISO_COUNTRY_NAMES[cc]).filter(Boolean), cities: job.options.cities,
@@ -382,15 +390,31 @@ async function runPhaseBatch(job: EnrichJobRow, phase: EnrichPhase, left: () => 
       const co = cos.find((x) => domainsMatch(x.domain, g.domain));
       if (co) byCo.set(co.id, [...(byCo.get(co.id) || []), g]);
     }
+    // What Blitz already found at these companies (to dedupe by LinkedIn URL and count the open slots).
+    const existing = new Map<number, { keys: Set<string>; total: number; kept: number }>();
+    for (let from = 0; ; from += 1000) {
+      const { rows: ex } = await selectFrom("enrich2_people", `select=company_id,linkedin_url,dropped_reason&job_id=eq.${id}&company_id=in.(${cos.map((x) => x.id).join(",")})&order=id.asc`, { from, to: from + 999 });
+      for (const e of ex as { company_id: number; linkedin_url: string | null; dropped_reason: string | null }[]) {
+        const cur = existing.get(e.company_id) || { keys: new Set<string>(), total: 0, kept: 0 };
+        if (e.linkedin_url) cur.keys.add(normLinkedinKey(e.linkedin_url));
+        cur.total++; if (!e.dropped_reason) cur.kept++;
+        existing.set(e.company_id, cur);
+      }
+      if (ex.length < 1000) break;
+    }
     const people: Record<string, unknown>[] = [];
     const seen = new Set<string>();
     const { rows: coRows } = await selectFrom("enrich2_companies", `select=*&job_id=eq.${id}&id=in.(${cos.map((x) => x.id).join(",")})`);
     for (const co of coRows as Record<string, unknown>[]) {
+      const ex = existing.get(Number(co.id));
+      const slots = maxPer - (ex?.kept || 0);
+      if (slots <= 0) continue;
+      const maxTier = ex && ex.total > 0 ? 6 : 7;   // top-up adds senior ICP only; companies with nobody get every tier
       const ranked = (byCo.get(Number(co.id)) || [])
         .map((g) => ({ g, tierNo: gtier(g.title || "") }))
-        .filter((x) => x.tierNo > 0 && x.g.linkedin)
+        .filter((x) => x.tierNo > 0 && x.tierNo <= maxTier && x.g.linkedin && !ex?.keys.has(normLinkedinKey(String(x.g.linkedin))))
         .sort((a, b) => a.tierNo - b.tierNo)
-        .slice(0, job.options.maxPerCompany);
+        .slice(0, slots);
       for (const { g, tierNo } of ranked) {
         const k = normLinkedinKey(String(g.linkedin));
         if (seen.has(k)) continue;
@@ -485,9 +509,20 @@ async function runPhaseBatch(job: EnrichJobRow, phase: EnrichPhase, left: () => 
     const res = await mapPool(rows as { id: number; linkedin_url: string }[], BLITZ_INFLIGHT, async (p) => {
       if (left() < 4000) return null;
       const phone = await blitzPhone(p.linkedin_url, BLITZ).catch((e) => { if (e instanceof BlitzUnavailableError) throw e; return null; });
-      return { id: p.id, job_id: id, phone_tried: true, ...(phone ? { phone } : {}) };
+      return { id: p.id, job_id: id, phone_tried: true, ...(phone ? { phone, phone_source: "blitz" } : {}) };
     });
     await upsertPeople(res);
+    return "more";
+  }
+
+  if (phase === "getleadsphone") {
+    const { rows } = await selectFrom("enrich2_people", `select=id,linkedin_url&job_id=eq.${id}&dropped_reason=is.null&phone=is.null&getleads_phone_tried=is.false&linkedin_url=not.is.null&order=id.asc&limit=100`);
+    if (!rows.length) return "next";
+    await stage(`Step 7b · GetLeads.io phone numbers for people Blitz had none for — ${c.getleads_phone_tried || 0} looked up, ${c.phone_getleads || 0} found`, true);
+    const people = rows as { id: number; linkedin_url: string }[];
+    const hits = await getleadsEnrichByLinkedin(people.map((p) => p.linkedin_url));
+    // Everyone in the batch is marked tried (found or not).
+    await upsertPeople(people.map((p) => { const phone = hits.get(normLinkedinKey(p.linkedin_url))?.phone; return { id: p.id, job_id: id, getleads_phone_tried: true, ...(phone ? { phone, phone_source: "getleads", phone_tried: true } : {}) }; }));
     return "more";
   }
 
