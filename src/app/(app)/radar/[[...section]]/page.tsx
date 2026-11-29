@@ -4297,7 +4297,7 @@ interface EnrichJobRow {
 
 interface Enrich2Job {
   id: number; label: string; vertical: string; created_by: string | null; status: string; phase: string; stage: string | null;
-  options: { maxPerCompany: number; snovFallback?: boolean; snovVerify?: boolean; anymailFallback: boolean; anymailVerify: boolean; phones: boolean; excludeSupportHrFinance: boolean; useRadarFirst?: boolean; apifyFallback?: boolean };
+  options: { maxPerCompany: number; getleadsFallback?: boolean; snovFallback?: boolean; snovVerify?: boolean; anymailFallback: boolean; anymailVerify: boolean; phones: boolean; excludeSupportHrFinance: boolean; useRadarFirst?: boolean; apifyFallback?: boolean };
   counts: Record<string, number | Record<string, number>>; error: string | null; created_at: string; updated_at: string;
 }
 interface Enrich2Person {
@@ -4307,7 +4307,7 @@ interface Enrich2Person {
 }
 interface Enrich2Input { domain: string; brand?: string; linkedin?: string; altDomains?: string[] }
 
-const ENRICH2_PHASES = ["reuse", "resolve", "search", "email", "snov", "anymail", "debounce", "snovverify", "verify", "phone", "save", "done"];
+const ENRICH2_PHASES = ["reuse", "resolve", "search", "email", "getleads", "snov", "anymail", "debounce", "snovverify", "verify", "phone", "save", "done"];
 
 const ENRICH_MAX_PER_JOB = 5000; // keep in step with the cap in api/radar/enrich2/route.ts
 async function enrich2Call<T = Record<string, unknown>>(body: Record<string, unknown>): Promise<T> {
@@ -4334,6 +4334,7 @@ function EnrichV2Section() {
   const [csvName, setCsvName] = useState("");
   const [maxPer, setMaxPer] = useState(25);
   const [anymailFallback, setAnymailFallback] = useState(true);
+  const [getleadsFallback, setGetleadsFallback] = useState(true);
   const [anymailVerify, setAnymailVerify] = useState(true);
   const [phones, setPhones] = useState(true);
   const [apifyFallback, setApifyFallback] = useState(true);
@@ -4465,7 +4466,7 @@ function EnrichV2Section() {
     if (!confirm(`Enrich ${companies.length.toLocaleString()} compan${companies.length === 1 ? "y" : "ies"}?${splitNote}\n\nUp to ${maxPer} contacts each → up to ~${credits.toLocaleString()} Blitz records for people, plus 1 per email found. Debounce and Anymail charges apply per email.`)) return;
     setStarting(true);
     try {
-      const options = { maxPerCompany: maxPer, snovFallback: false, anymailFallback, snovVerify: false, anymailVerify, phones, excludeSupportHrFinance: excludeShf, apifyFallback, useRadarFirst, countries: splitList(countriesText), cities: splitList(citiesText) };
+      const options = { maxPerCompany: maxPer, snovFallback: false, getleadsFallback, anymailFallback, snovVerify: false, anymailVerify, phones, excludeSupportHrFinance: excludeShf, apifyFallback, useRadarFirst, countries: splitList(countriesText), cities: splitList(citiesText) };
       const size = Math.ceil(companies.length / parts);
       const started: Enrich2Job[] = [];
       for (let i = 0; i < parts; i++) {
@@ -4535,7 +4536,7 @@ function EnrichV2Section() {
         <h2 className="text-[14px] font-semibold text-[var(--hm-text)]">Enrich companies</h2>
         <p className="text-[12.5px] text-[var(--hm-text-tertiary)] mt-0.5">
           Give company domains — Radar finds each company&apos;s LinkedIn page, pulls ICP contacts with <strong>Blitz</strong> (7 title tiers), finds emails
-          with Blitz, then <strong>Anymail Finder</strong>, validates every email with <strong>Debounce</strong>, re-checks Risky/Unknown with Anymail, and saves it all to Radar.
+          with Blitz, then <strong>GetLeads.io</strong> and <strong>Anymail Finder</strong>, validates every email with <strong>Debounce</strong>, re-checks Risky/Unknown with Anymail, and saves it all to Radar.
         </p>
       </div>
       <EnrichCredits />
@@ -4609,6 +4610,7 @@ function EnrichV2Section() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           {toggle(useRadarFirst, setUseRadarFirst, "Use what's already in Radar first", "Domains Radar already has contacts for are taken as-is (status, phone, LinkedIn) — only the gaps and unknown domains are enriched")}
+          {toggle(getleadsFallback, setGetleadsFallback, "GetLeads.io for missing emails", "LinkedIn URL lookup right after Blitz, for whoever Blitz has no email for · fair-use budget, no per-email credit")}
           {toggle(anymailFallback, setAnymailFallback, "Anymail Finder for missing emails", "LinkedIn URL search for whoever Blitz missed · 1 credit per email found")}
           {toggle(anymailVerify, setAnymailVerify, "Anymail verify what's still Risky / Unknown", "Second pass on whatever Debounce called Risky / Unknown · 0.2 credit each")}
           {toggle(apifyFallback, setApifyFallback, "Apify LinkedIn finder for companies Blitz misses", "Second pass for domains Blitz can't match · ~$0.009 per company page found, nothing for misses")}
@@ -4665,9 +4667,11 @@ function EnrichV2Section() {
                   sub: `${fmt(n("searched"))}/${fmt(n("resolved"))} companies · P1 ${fmt(n("phase1"))} · P2 ${fmt(n("phase2"))} · ${fmt(n("dropped"))} filtered out` },
                 { key: "email", label: "Blitz emails", on: true, value: `${fmt(n("email_blitz"))} found`, p: pct(n("email_tried"), n("email_eligible")),
                   sub: `${fmt(n("email_tried"))}/${fmt(n("email_eligible"))} looked up` },
+                { key: "getleads", label: "GetLeads.io", on: o.getleadsFallback !== false && (n("getleads_tried") > 0 || job.status === "running" && phaseIdx <= ENRICH2_PHASES.indexOf("getleads")), value: `${fmt(n("email_getleads"))} found`, p: pct(n("getleads_tried"), Math.max(0, n("kept") - n("email_blitz"))),
+                  sub: `${fmt(n("getleads_tried"))} searched (Blitz misses) · by LinkedIn URL` },
                 { key: "snov", label: "Snov.io emails", on: n("snov_tried") > 0, value: `${fmt(n("email_snov"))} found`, p: pct(n("snov_tried"), Math.max(0, n("kept") - n("email_blitz"))),
                   sub: `${fmt(n("snov_tried"))} searched (Blitz misses) · name+domain, then LinkedIn URL` },
-                { key: "anymail", label: "Anymail Finder", on: o.anymailFallback, value: `${fmt(n("email_anymail"))} found`, p: pct(n("anymail_tried"), Math.max(0, n("kept") - n("email_blitz") - n("email_snov"))),
+                { key: "anymail", label: "Anymail Finder", on: o.anymailFallback, value: `${fmt(n("email_anymail"))} found`, p: pct(n("anymail_tried"), Math.max(0, n("kept") - n("email_blitz") - n("email_getleads") - n("email_snov"))),
                   sub: `${fmt(n("anymail_tried"))} searched (Blitz misses)` },
                 { key: "debounce", label: "Debounce", on: true, value: `${fmt(n("debounced"))} / ${fmt(n("with_email"))}`, p: pct(n("debounced"), n("with_email")),
                   sub: `${fmt(n("db_safe"))} safe · ${fmt(n("db_risky"))} risky · ${fmt(n("db_invalid"))} invalid · ${fmt(n("db_unknown"))} unknown` },
@@ -4774,7 +4778,7 @@ function EnrichV2Section() {
                       <td className="px-3 py-1.5 border-b border-[var(--hm-border-light)] whitespace-nowrap tabular-nums">{p.tier ? `T${p.tier} · P${p.phase}` : "—"}</td>
                       <td className="px-3 py-1.5 border-b border-[var(--hm-border-light)] whitespace-nowrap text-[var(--hm-text-secondary)]">{p.dropped_reason ? <span className="italic">filtered</span> : p.department || "—"}</td>
                       <td className="px-3 py-1.5 border-b border-[var(--hm-border-light)] font-mono text-[11.5px]">{p.email || "—"}</td>
-                      <td className="px-3 py-1.5 border-b border-[var(--hm-border-light)]">{p.email_source ? <span className={`text-[10.5px] px-1.5 py-0.5 rounded font-medium ${p.email_source === "blitz" ? "bg-[var(--tag-purple-bg)] text-[var(--tag-purple-fg)]" : "bg-[var(--tag-blue-bg)] text-[var(--tag-blue-fg)]"}`}>{p.email_source === "blitz" ? "Blitz" : "Anymail"}</span> : "—"}</td>
+                      <td className="px-3 py-1.5 border-b border-[var(--hm-border-light)]">{p.email_source ? <span className={`text-[10.5px] px-1.5 py-0.5 rounded font-medium ${p.email_source === "blitz" ? "bg-[var(--tag-purple-bg)] text-[var(--tag-purple-fg)]" : p.email_source === "getleads" ? "bg-[var(--tag-green-bg)] text-[var(--tag-green-fg)]" : "bg-[var(--tag-blue-bg)] text-[var(--tag-blue-fg)]"}`}>{p.email_source === "blitz" ? "Blitz" : p.email_source === "getleads" ? "GetLeads" : "Anymail"}</span> : "—"}</td>
                       <td className="px-3 py-1.5 border-b border-[var(--hm-border-light)] whitespace-nowrap text-[var(--hm-text-secondary)]">{p.debounce_result || "—"}</td>
                       <td className="px-3 py-1.5 border-b border-[var(--hm-border-light)] whitespace-nowrap text-[var(--hm-text-secondary)]">{p.verify_result || "—"}</td>
                       <td className="px-3 py-1.5 border-b border-[var(--hm-border-light)] whitespace-nowrap">{p.final_status ? <EmailStatusPill status={p.final_status} /> : "—"}</td>
