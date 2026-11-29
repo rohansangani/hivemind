@@ -638,9 +638,10 @@ const VERTICAL_COLORS: Record<string, string> = {
 
 // Email-status colours = status meaning, mapped to the palette's status/tag tokens
 // (kept stable with the same mapping used everywhere else).
+// "Verified" (rescued by an Instantly test send) counts as Safe on the dashboard — one deliverable bucket.
+const foldStatus = (st: string) => (st === "verified" ? "safe to send" : st);
 const STATUS_META: Array<{ key: string; label: string; color: string }> = [
   { key: "safe to send", label: "Safe", color: "var(--tag-green-fg)" },
-  { key: "verified", label: "Verified", color: "var(--tag-blue-fg)" },
   { key: "risky", label: "Risky", color: "var(--tag-yellow-fg)" },
   { key: "invalid", label: "Invalid", color: "var(--tag-red-fg)" },
   { key: "unknown", label: "Unknown", color: "var(--hm-text-tertiary)" },
@@ -904,8 +905,8 @@ function RadarDashboard() {
 
   // Display-only rollups of numbers the stats endpoint already returns.
   const statusTotals: Record<string, number> = {};
-  for (const r of stats.contact_status_matrix) if (r.vertical !== OVERLAY_VERTICAL) statusTotals[r.status] = (statusTotals[r.status] || 0) + r.n;
-  const deliverable = (statusTotals["safe to send"] || 0) + (statusTotals["verified"] || 0);
+  for (const r of stats.contact_status_matrix) if (r.vertical !== OVERLAY_VERTICAL) statusTotals[foldStatus(r.status)] = (statusTotals[foldStatus(r.status)] || 0) + r.n;
+  const deliverable = statusTotals["safe to send"] || 0;
   const withEmail = Math.max(0, stats.total_contacts - stats.blank_email_contacts);
   const covTotal = stats.account_coverage.reduce((s, r) => s + (r.total || 0), 0);
   const covWith = stats.account_coverage.reduce((s, r) => s + (r.with_contacts || 0), 0);
@@ -920,7 +921,7 @@ function RadarDashboard() {
         <KpiTile icon="contacts" label="Total contacts" value={fmt(stats.total_contacts)}
           foot={`${fmt(withEmail)} with an email (${pct(withEmail, stats.total_contacts)}%)`} ratio={withEmail / (stats.total_contacts || 1)} />
         <KpiTile icon="validate" label="Deliverable emails" value={fmt(deliverable)} tone="var(--tag-green-fg)"
-          foot={`Safe + Verified · ${pct(deliverable, withEmail)}% of emails`} ratio={deliverable / (withEmail || 1)} />
+          foot={`Safe to send · ${pct(deliverable, withEmail)}% of emails`} ratio={deliverable / (withEmail || 1)} />
         <KpiTile icon="icp" label="Account coverage" value={`${pct(covWith, covTotal)}%`}
           foot={`${fmt(covWith)} / ${fmt(covTotal)} have contacts`} ratio={covWith / (covTotal || 1)} />
       </div>
@@ -1041,8 +1042,8 @@ function ContactStatusMatrix({ stats }: { stats: RadarStats }) {
   for (const v of verticals) m[v] = {};
   for (const r of matrix) {
     m[r.vertical] = m[r.vertical] || {};
-    m[r.vertical][r.status] = r.n;
-    if (r.vertical !== OVERLAY_VERTICAL) colTotals[r.status] = (colTotals[r.status] || 0) + r.n;
+    m[r.vertical][foldStatus(r.status)] = (m[r.vertical][foldStatus(r.status)] || 0) + r.n;
+    if (r.vertical !== OVERLAY_VERTICAL) colTotals[foldStatus(r.status)] = (colTotals[foldStatus(r.status)] || 0) + r.n;
   }
   const rowTotal = (v: string) => STATUS_META.reduce((s, st) => s + (m[v]?.[st.key] || 0), 0);
   const grand = Object.values(colTotals).reduce((a, b) => a + b, 0);
@@ -1059,7 +1060,7 @@ function ContactStatusMatrix({ stats }: { stats: RadarStats }) {
       <div className="px-5 py-3.5 border-b border-[var(--hm-border)]">
         <h2 className="text-[13px] font-semibold text-[var(--hm-text)]">Contacts by Vertical &amp; Email Status</h2>
         <p className="text-[11px] text-[var(--hm-text-tertiary)] mt-0.5">
-          <span className="font-semibold" style={{ color: "var(--tag-blue-fg)" }}>Verified</span> = rescued from Risky/Unknown via a real Instantly test send that delivered.
+          <span className="font-semibold" style={{ color: "var(--tag-green-fg)" }}>Safe</span> includes contacts rescued from Risky/Unknown via a real Instantly test send that delivered.
           {" "}Crossborder ↺ = contacts at Crossborder-account domains — they also count in their own vertical, so they&apos;re left out of Total.
         </p>
       </div>
