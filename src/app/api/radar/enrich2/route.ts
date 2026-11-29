@@ -63,6 +63,7 @@ export async function POST(req: NextRequest) {
         getleadsIcp: o.getleadsIcp !== false,
         getleadsTopUp: o.getleadsTopUp !== false,
         primary: o.primary === "blitz" ? "blitz" : "getleads",
+        ...(Number(o.blitzBelow) > 0 ? { blitzBelow: Math.min(100, Number(o.blitzBelow)) } : {}),   // unset = Blitz searches every company
         anymailFallback: o.anymailFallback !== false,
         anymailVerify: o.anymailVerify !== false,
         phones: o.phones === true,

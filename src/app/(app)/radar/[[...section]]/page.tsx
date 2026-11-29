@@ -4335,6 +4335,7 @@ function EnrichV2Section() {
   const [csvName, setCsvName] = useState("");
   const [maxPer, setMaxPer] = useState(25);
   const [primary, setPrimary] = useState<"getleads" | "blitz">("getleads");
+  const [blitzBelow, setBlitzBelow] = useState(3);   // 0 = always search with Blitz
   const [anymailFallback, setAnymailFallback] = useState(true);
   const [getleadsFallback, setGetleadsFallback] = useState(true);
   const [getleadsIcp, setGetleadsIcp] = useState(true);
@@ -4470,7 +4471,7 @@ function EnrichV2Section() {
     if (!confirm(`Enrich ${companies.length.toLocaleString()} compan${companies.length === 1 ? "y" : "ies"}?${splitNote}\n\nUp to ${maxPer} contacts each → up to ~${credits.toLocaleString()} Blitz records for people, plus 1 per email found. Debounce and Anymail charges apply per email.`)) return;
     setStarting(true);
     try {
-      const options = { maxPerCompany: maxPer, primary, getleadsFallback, getleadsIcp, getleadsTopUp, anymailFallback, anymailVerify, phones, excludeSupportHrFinance: excludeShf, apifyFallback, useRadarFirst, countries: splitList(countriesText), cities: splitList(citiesText) };
+      const options = { maxPerCompany: maxPer, primary, blitzBelow, getleadsFallback, getleadsIcp, getleadsTopUp, anymailFallback, anymailVerify, phones, excludeSupportHrFinance: excludeShf, apifyFallback, useRadarFirst, countries: splitList(countriesText), cities: splitList(citiesText) };
       const size = Math.ceil(companies.length / parts);
       const started: Enrich2Job[] = [];
       for (let i = 0; i < parts; i++) {
@@ -4577,6 +4578,15 @@ function EnrichV2Section() {
               <option value="blitz">Blitz first, GetLeads fills gaps</option>
             </select>
           </div>
+          {primary === "getleads" && (
+            <div style={{ width: 230 }}>
+              <label className="text-[12px] font-medium text-[var(--hm-text-secondary)] mb-1.5 block" title="Blitz searches a company only when GetLeads found fewer ICP people than this">Use Blitz when GetLeads finds fewer than</label>
+              <select value={blitzBelow} onChange={(e) => setBlitzBelow(Number(e.target.value))}>
+                <option value={0}>Always (every company)</option>
+                {[1, 2, 3, 5, 10, 25].map((v) => <option key={v} value={v}>{v} {v === 1 ? "person" : "people"}</option>)}
+              </select>
+            </div>
+          )}
         </div>
 
         <div className="rounded-xl border border-[var(--hm-border)] p-4">
