@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireRadarAccess, selectFrom, patchByFilter, verticalsFilter, firmographicFilters, inFilter } from "@/lib/radar/supabase";
+import { requireRadarAccess, selectFrom, patchByFilter, verticalsFilter, firmographicFilters, inFilter, expandEmailStatuses } from "@/lib/radar/supabase";
 import { anymailKey, verifyEmailListChunk } from "@/lib/radar/emailVerify";
 import { findPeopleChunk, type FindPerson } from "@/lib/radar/emailFind";
 
@@ -66,7 +66,7 @@ function buildRetestQuery(filters: RetestFilters, limit?: number, offset?: numbe
   if (industries.length === 1) q += `&industry=eq.${encodeURIComponent(industries[0])}`;
   else if (industries.length > 1) q += `&industry=in.(${industries.map(encodeURIComponent).join(",")})`;
 
-  const statuses = Array.isArray(filters.emailStatus) ? filters.emailStatus.filter(Boolean) : filters.emailStatus ? [filters.emailStatus] : [];
+  const statuses = expandEmailStatuses(Array.isArray(filters.emailStatus) ? filters.emailStatus.filter(Boolean) : filters.emailStatus ? [filters.emailStatus] : []);
   if (statuses.length) {
     const wantsUnvalidated = statuses.includes("unvalidated");
     const rest = statuses.filter((s) => s !== "unvalidated");

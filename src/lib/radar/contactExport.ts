@@ -6,7 +6,7 @@
  * Export route is a thin wrapper around these same functions.
  */
 
-import { selectFrom, radarFetch, verticalsFilter, firmographicFilters } from "@/lib/radar/supabase";
+import { selectFrom, radarFetch, verticalsFilter, firmographicFilters, expandEmailStatuses } from "@/lib/radar/supabase";
 
 export const DEFAULT_EMAIL_STATUSES = ["safe to send", "verified"];
 
@@ -242,7 +242,7 @@ export async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (i
 /** Normalizes a possibly-absent, possibly-not-actually-an-array emailStatuses input down to a
  * real string array, falling back to the default safe-to-send/verified set. */
 function normalizeEmailStatuses(emailStatuses: unknown): string[] {
-  return Array.isArray(emailStatuses) && emailStatuses.length ? (emailStatuses as string[]) : DEFAULT_EMAIL_STATUSES;
+  return expandEmailStatuses(Array.isArray(emailStatuses) && emailStatuses.length ? (emailStatuses as string[]) : DEFAULT_EMAIL_STATUSES);
 }
 
 /**

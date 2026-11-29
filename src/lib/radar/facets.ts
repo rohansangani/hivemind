@@ -52,7 +52,7 @@ async function computeFacets(table: "accounts" | "contacts", body: Body, include
     { key: "vertical", expr: isAcc ? "COALESCE(NULLIF(verticals, '{}'::text[]), ARRAY[vertical])" : "verticals", array: true },
     ...COMMON,
     { key: "state", expr: "state" }, { key: "city", expr: "city" },
-    ...(isAcc ? [] : [{ key: "emailStatus", expr: "COALESCE(email_status, 'unvalidated')" }]),
+    ...(isAcc ? [] : [{ key: "emailStatus", expr: "CASE WHEN email_status = 'verified' THEN 'safe to send' ELSE COALESCE(email_status, 'unvalidated') END" }]),
   ];
 
   // Always-on predicates (not facets): yes/no switches, text boxes, the irrelevant flag.

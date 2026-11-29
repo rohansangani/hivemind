@@ -1310,8 +1310,8 @@ const CONTACT_FILTER_GROUPS: FilterGroup[] = [
   { id: "person", label: "Contact", icon: "contacts", fields: [
     { key: "title", label: "Job title contains", kind: "text", placeholder: "e.g. founder, head of ops" },
     { key: "company", label: "Company contains", kind: "text", placeholder: "e.g. acme" },
-    { key: "emailStatus", label: "Email status", kind: "select", options: () => ["safe to send", "verified", "risky", "invalid", "unknown", "unvalidated"],
-      labels: { "safe to send": "Safe to send", verified: "Verified", risky: "Risky", invalid: "Invalid", unknown: "Unknown", unvalidated: "Unvalidated" } },
+    { key: "emailStatus", label: "Email status", kind: "select", options: () => ["safe to send", "risky", "invalid", "unknown", "unvalidated"],
+      labels: { "safe to send": "Safe to send", risky: "Risky", invalid: "Invalid", unknown: "Unknown", unvalidated: "Unvalidated" } },
   ] },
   { id: "firmo", label: "Firmographics", icon: "accounts", fields: FIRMO_FIELDS },
   { id: "location", label: "Location", icon: "dashboard", fields: [
@@ -2307,7 +2307,6 @@ function YesNo({ v }: { v: boolean | null }) {
 // email_status IS NULL (see EMAIL_STATUS_OPTIONS usage in Export and here).
 const EMAIL_STATUS_OPTIONS: Array<{ key: string; label: string }> = [
   { key: "safe to send", label: "Safe to send" },
-  { key: "verified", label: "Verified" },
   { key: "risky", label: "Risky" },
   { key: "invalid", label: "Invalid" },
   { key: "unknown", label: "Unknown" },
@@ -3000,8 +2999,7 @@ function EmailStatusPill({ status }: { status: string | null }) {
   // risky, invalid, unknown. Anything blank means never validated.
   let cls = "bg-[var(--hm-bg-tertiary)] text-[var(--hm-text-tertiary)]";
   let label = status || "Unvalidated";
-  if (s === "safe to send") { cls = "bg-[var(--tag-green-bg)] text-[var(--tag-green-fg)]"; label = "Safe to send"; }
-  else if (s === "verified") { cls = "bg-[var(--tag-blue-bg)] text-[var(--tag-blue-fg)]"; label = "Verified"; }
+  if (s === "safe to send" || s === "verified") { cls = "bg-[var(--tag-green-bg)] text-[var(--tag-green-fg)]"; label = "Safe to send"; }   // "verified" = rescued by a test send — same bucket
   else if (s === "risky") { cls = "bg-[var(--tag-yellow-bg)] text-[var(--tag-yellow-fg)]"; label = "Risky"; }
   else if (s === "invalid" || s === "bounced") { cls = "bg-[var(--tag-red-bg)] text-[var(--tag-red-fg)]"; label = s === "bounced" ? "Bounced" : "Invalid"; }
   else if (s === "unknown") { cls = "bg-[var(--hm-bg-tertiary)] text-[var(--hm-text-tertiary)]"; label = "Unknown"; }
@@ -3221,7 +3219,7 @@ function ExportSection() {
   const [employeeRange, setEmployeeRange] = useState("");
   const [country, setCountry] = useState("");
   const [search, setSearch] = useState("");
-  const [emailStatuses, setEmailStatuses] = useState<string[]>(["safe to send", "verified"]);
+  const [emailStatuses, setEmailStatuses] = useState<string[]>(["safe to send"]);
   // "Include everything": every email status, contacts with NO email, and HubSpot-excluded rows —
   // the full filtered set, i.e. the same number the dashboard shows for that vertical.
   const [includeAll, setIncludeAll] = useState(false);

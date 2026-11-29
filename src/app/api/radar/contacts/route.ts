@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 // Streams can run long for "export all matching" (hundreds of thousands of rows).
 export const maxDuration = 280;
-import { verticalsFilter, selectFrom, requireRadarAccess, updateRow, setMarkedIrrelevant, deleteMarkedIrrelevant, fetchAllIds, firmographicFilters, inFilter, multiValues } from "@/lib/radar/supabase";
+import { verticalsFilter, selectFrom, requireRadarAccess, updateRow, setMarkedIrrelevant, deleteMarkedIrrelevant, fetchAllIds, firmographicFilters, inFilter, multiValues, expandEmailStatuses } from "@/lib/radar/supabase";
 import { streamFilteredCsv } from "@/lib/radar/csvStream";
 import { logContactExport } from "@/lib/radar/contactExport";
 import { logRadarActivity } from "@/lib/radar/activityLog";
@@ -48,7 +48,7 @@ function buildContactsFilter(body: Record<string, unknown>, canReview: boolean):
   query += inFilter("state", state);
   query += inFilter("city", city);
   // Email status: "unvalidated" = NULL; any mix of statuses is OR'd.
-  const st = multiValues(emailStatus);
+  const st = expandEmailStatuses(multiValues(emailStatus));
   if (st.length) {
     const named = st.filter((x) => x !== "unvalidated");
     const inNamed = named.length ? `email_status.in.(${named.map((x) => encodeURIComponent(`"${x}"`)).join(",")})` : "";

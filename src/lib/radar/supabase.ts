@@ -195,6 +195,10 @@ const RADAR_SUPABASE_ACCESS_TOKEN = process.env.RADAR_SUPABASE_ACCESS_TOKEN;
 export const INDUSTRY_SEP = " › ";
 /** Filter values may be multi-select: an array, or one string joined with MULTI_SEP. */
 export const MULTI_SEP = "||";
+/** "Safe to send" and "Verified" (rescued from Risky/Unknown by a real test send) are one deliverable bucket: asking for one asks for both. */
+export function expandEmailStatuses(statuses: string[]): string[] {
+  return statuses.includes("safe to send") && !statuses.includes("verified") ? [...statuses, "verified"] : statuses;
+}
 export function multiValues(v: unknown): string[] {
   if (Array.isArray(v)) return v.map((x) => String(x).trim()).filter(Boolean);
   if (v == null || v === "" || typeof v === "boolean") return [];
