@@ -9055,7 +9055,7 @@ function RadarApiKeysSection() {
         <pre className="px-5 py-4 text-[11.5px] leading-relaxed overflow-x-auto text-[var(--hm-text)] whitespace-pre">{`# List contacts (filters: vertical, emailStatus, accountType, customer, search, page, limit…)
 curl -X POST ${origin}/api/radar/contacts \\
   -H "Authorization: Bearer rk_YOUR_KEY" -H "Content-Type: application/json" \\
-  -d '{"vertical":"US","emailStatus":"verified","page":0,"limit":50}'
+  -d '{"vertical":"US","emailStatus":"safe to send","page":0,"limit":50}'
 
 # List accounts
 curl -X POST ${origin}/api/radar/accounts -H "Authorization: Bearer rk_YOUR_KEY" \\
