@@ -27,28 +27,22 @@ import { radarSql, selectFrom, insertRows, patchByFilter } from "@/lib/radar/sup
 import { cleanCity } from "@/lib/radar/cityNames";
 import { getleadsConfigured, getleadsEmailsByLinkedin, normLinkedinKey, getleadsCompanyLinkedinByDomain, getleadsContactsByDomains, type GetleadsPerson } from "@/lib/radar/getleads";
 import { ISO_COUNTRY_NAMES } from "@/lib/radar/countryNames";
-import { snovConfigured, snovFindEmails, snovCompanyNames, snovEmailsByLinkedin, snovVerify } from "@/lib/radar/snov";
 import {
   blitzKey, mapPool, BLITZ_INFLIGHT, BlitzUnavailableError, blitzDomainToLinkedin, blitzCompanySearchByName,
   blitzWaterfallIcp, blitzWorkEmail, blitzPhone, type BlitzIcpTier, type BlitzIcpResult,
 } from "@/lib/radar/blitz";
 
-export type EnrichPhase = "reuse" | "resolve" | "search" | "getleadsicp" | "email" | "getleads" | "snov" | "anymail" | "debounce" | "snovverify" | "verify" | "phone" | "save" | "done";
-export const PHASES: EnrichPhase[] = ["reuse", "resolve", "search", "getleadsicp", "email", "getleads", "snov", "anymail", "debounce", "snovverify", "verify", "phone", "save", "done"];
+export type EnrichPhase = "reuse" | "resolve" | "search" | "getleadsicp" | "email" | "getleads" | "anymail" | "debounce" | "verify" | "phone" | "save" | "done";
+export const PHASES: EnrichPhase[] = ["reuse", "resolve", "search", "getleadsicp", "email", "getleads", "anymail", "debounce", "verify", "phone", "save", "done"];
 
-export const snovVerifyOn = (o: { snovVerify?: boolean }) => o.snovVerify !== false && snovConfigured();
 
 export interface EnrichOptions {
   maxPerCompany: number;      // Waterfall max_results (1-100)
-  /** Step 4: Snov.io email finder (name + domain) for people Blitz had no email for — before Anymail. Also Snov-assisted company lookup in step 1. Default on (needs SNOV_CLIENT_ID/SECRET). */
-  snovFallback?: boolean;
   /** Step 3b: GetLeads.io work-email lookup by LinkedIn URL for people Blitz had no email for — right after Blitz, before Anymail. Default on (needs GETLEADS_API_KEY). */
   getleadsFallback?: boolean;
   /** Step 1 (company LinkedIn page by domain, before Apify) + step 2b (ICP contacts at companies Blitz found nobody at) via GetLeads.io. Default on (needs GETLEADS_API_KEY). */
   getleadsIcp?: boolean;
   anymailFallback: boolean;   // step 5
-  /** Step 6a: Snov.io verifier on Debounce's Risky/Unknown, before Anymail verify. Default on (needs SNOV_CLIENT_ID/SECRET). */
-  snovVerify?: boolean;
   anymailVerify: boolean;     // step 6b
   phones: boolean;            // step 7
   /** Drop HR & finance titles (junior support is always dropped). */
@@ -263,6 +257,9 @@ export async function runEnrichTick(jobId: number, budgetMs: number): Promise<bo
     const { rows } = await selectFrom("enrich2_jobs", `select=*&id=eq.${jobId}`);
     const job = rows[0] as unknown as EnrichJobRow;
     let phase = job.phase;
+    // Jobs paused mid-Snov (the Snov steps were removed): carry on at the step that followed them.
+    if ((phase as string) === "snov") phase = "anymail";
+    else if ((phase as string) === "snovverify") phase = "verify";
     while (left() > 8000) {
       const live = (await selectFrom("enrich2_jobs", `select=status,counts&id=eq.${jobId}`)).rows[0] as { status?: string; counts?: Record<string, unknown> } | undefined;
       if (live?.status !== "running") break;
@@ -271,7 +268,7 @@ export async function runEnrichTick(jobId: number, budgetMs: number): Promise<bo
       if (did === "next") {
         const i = PHASES.indexOf(phase);
         phase = PHASES[i + 1];
-        while ((phase === "getleadsicp" && (job.options.getleadsIcp === false || !getleadsConfigured())) || (phase === "getleads" && (job.options.getleadsFallback === false || !getleadsConfigured())) || (phase === "snov" && (job.options.snovFallback === false || !snovConfigured())) || (phase === "anymail" && !job.options.anymailFallback) || (phase === "snovverify" && !snovVerifyOn(job.options)) || (phase === "verify" && !job.options.anymailVerify) || (phase === "phone" && !job.options.phones)) {
+        while ((phase === "getleadsicp" && (job.options.getleadsIcp === false || !getleadsConfigured())) || (phase === "getleads" && (job.options.getleadsFallback === false || !getleadsConfigured())) || (phase === "anymail" && !job.options.anymailFallback) || (phase === "verify" && !job.options.anymailVerify) || (phase === "phone" && !job.options.phones)) {
           phase = PHASES[PHASES.indexOf(phase) + 1];
         }
         await patchByFilter("enrich2_jobs", `id=eq.${jobId}`, { phase, fail_count: 0 });
@@ -321,30 +318,7 @@ async function runPhaseBatch(job: EnrichJobRow, phase: EnrichPhase, left: () => 
     if (!rows.length) return "next";
     await stage(`Step 1 · Finding company LinkedIn pages — ${rows.length} compan${rows.length === 1 ? "y" : "ies"} in this batch`, true);
     const updates = await mapPool(rows as Record<string, unknown>[], BLITZ_INFLIGHT, async (co) => resolveCompany(co, BLITZ));
-    // Second pass: Blitz found nothing (or only a low-confidence match) → Snov.io tells us the company's proper name
-    // from its domain, and we search Blitz by that name.
-    if (job.options.snovFallback !== false && snovConfigured()) {
-      const miss = updates.filter((u) => u.status === "unresolved" || u.status === "low");
-      if (miss.length) {
-        await stage(`Step 1 · Snov.io company names for ${miss.length} compan${miss.length === 1 ? "y" : "ies"} Blitz couldn't find`, true);
-        const names = await snovCompanyNames(miss.map((u) => String(u.domain))).catch(() => new Map<string, string>());
-        for (const u of miss) {
-          const nm = names.get(String(u.domain));
-          if (!nm || left() < 20000) continue;
-          const domain = String(u.domain);
-          const results = await blitzCompanySearchByName([nm], BLITZ).catch(() => []);
-          let pick: { url: string; name: string; conf: "high" | "medium" } | null = null;
-          for (const r of results) {
-            if (!r.linkedin_url) continue;
-            const rd = cleanDomain(String(r.domain || r.website || ""));
-            if (rd && (rd === domain || rd === parentDomain(domain))) { pick = { url: r.linkedin_url, name: r.name || nm, conf: "high" }; break; }
-            if (!pick && normName(r.name) === normName(nm)) pick = { url: r.linkedin_url, name: r.name || nm, conf: "medium" };
-          }
-          if (pick) Object.assign(u, { company_linkedin_url: pick.url, company_name: pick.name, resolve_method: "snov", confidence: pick.conf, status: "resolved" });
-        }
-      }
-    }
-    // Third pass: still missing → GetLeads.io company search by domain (one request for the whole batch, free on the unlimited plan).
+    // Second pass: still missing → GetLeads.io company search by domain (one request for the whole batch, free on the unlimited plan).
     if (job.options.getleadsIcp !== false && getleadsConfigured()) {
       const missing = updates.filter((u) => u.status === "unresolved" || u.status === "low");
       if (missing.length) {
@@ -356,7 +330,7 @@ async function runPhaseBatch(job: EnrichJobRow, phase: EnrichPhase, left: () => 
         }
       }
     }
-    // Fourth pass: still missing → ask Apify's domain-based finder.
+    // Third pass: still missing → ask Apify's domain-based finder.
     if (job.options.apifyFallback !== false) {
       const missing = updates.filter((u) => u.status === "unresolved" || u.status === "low");
       if (missing.length) {
@@ -459,29 +433,6 @@ async function runPhaseBatch(job: EnrichJobRow, phase: EnrichPhase, left: () => 
     return "more";
   }
 
-  if (phase === "snov") {
-    const { rows } = await selectFrom("enrich2_people", `select=id,first_name,last_name,domain,linkedin_url&job_id=eq.${id}&dropped_reason=is.null&email=is.null&snov_tried=is.false&order=id.asc&limit=${Math.max(10, Math.min(40, Math.floor(left() / 4000)))}`);
-    if (!rows.length) return "next";
-    await stage(`Step 4 · Snov.io email finder for people Blitz had no email for — ${c.snov_tried || 0} searched, ${c.email_snov || 0} found`, true);
-    const people = rows as { id: number; first_name: string | null; last_name: string | null; domain: string | null; linkedin_url: string | null }[];
-    const hit = new Map<number, string>();
-    // 4a · name + company domain (fast: 10 people per request).
-    const searchable = people.filter((p) => p.first_name && p.last_name && p.domain);
-    if (searchable.length) {
-      const found = await snovFindEmails(searchable.map((p) => ({ first_name: p.first_name as string, last_name: p.last_name as string, domain: String(p.domain) }))).catch(() => new Map<number, string>());
-      found.forEach((email, k) => hit.set(searchable[k].id, email));
-    }
-    // 4b · LinkedIn profile URL for whoever 4a missed (slower: ~3 requests each, so it stops at the tick's deadline).
-    const rest = people.filter((p) => !hit.has(p.id) && p.linkedin_url);
-    if (rest.length && left() > 25000) {
-      const byUrl = await snovEmailsByLinkedin(rest.map((p) => String(p.linkedin_url)), Date.now() + left() - 20000).catch(() => new Map<string, string>());
-      for (const p of rest) { const e = byUrl.get(String(p.linkedin_url)); if (e) hit.set(p.id, e); }
-    }
-    // Everyone in the batch is marked tried (found or not) so the misses move on to Anymail.
-    await upsertPeople(people.map((p) => ({ id: p.id, job_id: id, snov_tried: true, ...(hit.get(p.id) ? { email: hit.get(p.id), email_source: "snov" } : {}) })));
-    return "more";
-  }
-
   if (phase === "anymail") {
     if (!ANYMAIL) return "next";
     const { rows } = await selectFrom("enrich2_people", `select=id,linkedin_url&job_id=eq.${id}&dropped_reason=is.null&email=is.null&anymail_tried=is.false&linkedin_url=not.is.null&order=id.asc&limit=60`);
@@ -504,27 +455,10 @@ async function runPhaseBatch(job: EnrichJobRow, phase: EnrichPhase, left: () => 
     const res = await mapPool(rows as { id: number; email: string }[], 4, async (p) => {
       if (left() < 25000) return null;
       const r = await debounceCheck(p.email, DEBOUNCE);
-      const final = (job.options.anymailVerify || snovVerifyOn(job.options)) && (r === "risky" || r === "unknown" || r === "error") ? null : r === "error" ? "unknown" : r;
+      const final = job.options.anymailVerify && (r === "risky" || r === "unknown" || r === "error") ? null : r === "error" ? "unknown" : r;
       return { id: p.id, job_id: id, debounce_result: r, ...(final ? { final_status: final } : {}) };
     });
     await upsertPeople(res);
-    return "more";
-  }
-
-  if (phase === "snovverify") {
-    const { rows } = await selectFrom("enrich2_people", `select=id,email,debounce_result&job_id=eq.${id}&dropped_reason=is.null&debounce_result=in.(risky,unknown,error)&verify_result=is.null&snov_verify_tried=is.false&order=id.asc&limit=${Math.max(10, Math.min(100, Math.floor(left() / 1500)))}`);
-    if (!rows.length) return "next";
-    await stage(`Step 6a · Snov.io verify on Debounce's Risky/Unknown — ${c.snov_verify_tried || 0}/${c.verify_eligible || 0} checked, ${c.snov_verify_valid || 0} valid, ${c.snov_verify_invalid || 0} invalid`, true);
-    const list = rows as { id: number; email: string; debounce_result: string }[];
-    const verdicts = await snovVerify(list.map((p) => p.email.toLowerCase())).catch(() => new Map());
-    const anymailLater = !!job.options.anymailVerify && !!ANYMAIL;
-    await upsertPeople(list.map((p) => {
-      const v = verdicts.get(p.email.toLowerCase());
-      if (v === "valid") return { id: p.id, job_id: id, snov_verify_tried: true, verify_result: "valid", verify_source: "snov", final_status: "safe to send" };
-      if (v === "invalid") return { id: p.id, job_id: id, snov_verify_tried: true, verify_result: "invalid", verify_source: "snov", final_status: "invalid" };
-      // Snov couldn't settle it (catch-all / unknown / no answer): Anymail gets it next; with Anymail off it keeps Debounce's call.
-      return { id: p.id, job_id: id, snov_verify_tried: true, ...(anymailLater ? {} : { final_status: p.debounce_result === "error" ? "unknown" : p.debounce_result }) };
-    }));
     return "more";
   }
 

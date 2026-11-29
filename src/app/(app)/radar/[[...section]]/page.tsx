@@ -4297,7 +4297,7 @@ interface EnrichJobRow {
 
 interface Enrich2Job {
   id: number; label: string; vertical: string; created_by: string | null; status: string; phase: string; stage: string | null;
-  options: { maxPerCompany: number; getleadsFallback?: boolean; getleadsIcp?: boolean; snovFallback?: boolean; snovVerify?: boolean; anymailFallback: boolean; anymailVerify: boolean; phones: boolean; excludeSupportHrFinance: boolean; useRadarFirst?: boolean; apifyFallback?: boolean };
+  options: { maxPerCompany: number; getleadsFallback?: boolean; getleadsIcp?: boolean; anymailFallback: boolean; anymailVerify: boolean; phones: boolean; excludeSupportHrFinance: boolean; useRadarFirst?: boolean; apifyFallback?: boolean };
   counts: Record<string, number | Record<string, number>>; error: string | null; created_at: string; updated_at: string;
 }
 interface Enrich2Person {
@@ -4307,7 +4307,7 @@ interface Enrich2Person {
 }
 interface Enrich2Input { domain: string; brand?: string; linkedin?: string; altDomains?: string[] }
 
-const ENRICH2_PHASES = ["reuse", "resolve", "search", "getleadsicp", "email", "getleads", "snov", "anymail", "debounce", "snovverify", "verify", "phone", "save", "done"];
+const ENRICH2_PHASES = ["reuse", "resolve", "search", "getleadsicp", "email", "getleads", "anymail", "debounce", "verify", "phone", "save", "done"];
 
 const ENRICH_MAX_PER_JOB = 5000; // keep in step with the cap in api/radar/enrich2/route.ts
 async function enrich2Call<T = Record<string, unknown>>(body: Record<string, unknown>): Promise<T> {
@@ -4467,7 +4467,7 @@ function EnrichV2Section() {
     if (!confirm(`Enrich ${companies.length.toLocaleString()} compan${companies.length === 1 ? "y" : "ies"}?${splitNote}\n\nUp to ${maxPer} contacts each → up to ~${credits.toLocaleString()} Blitz records for people, plus 1 per email found. Debounce and Anymail charges apply per email.`)) return;
     setStarting(true);
     try {
-      const options = { maxPerCompany: maxPer, snovFallback: false, getleadsFallback, getleadsIcp, anymailFallback, snovVerify: false, anymailVerify, phones, excludeSupportHrFinance: excludeShf, apifyFallback, useRadarFirst, countries: splitList(countriesText), cities: splitList(citiesText) };
+      const options = { maxPerCompany: maxPer, getleadsFallback, getleadsIcp, anymailFallback, anymailVerify, phones, excludeSupportHrFinance: excludeShf, apifyFallback, useRadarFirst, countries: splitList(countriesText), cities: splitList(citiesText) };
       const size = Math.ceil(companies.length / parts);
       const started: Enrich2Job[] = [];
       for (let i = 0; i < parts; i++) {
@@ -4664,7 +4664,7 @@ function EnrichV2Section() {
                 { key: "reuse", label: "Already in Radar", on: o.useRadarFirst !== false, value: `${fmt(n("from_radar_people"))} contacts`, p: phaseIdx > 0 || job.status === "done" ? 100 : 0,
                   sub: `${fmt(n("from_radar_companies"))} companies covered from Radar — no credits used` },
                 { key: "resolve", label: "Company LinkedIn", on: true, value: `${fmt(n("resolved"))} / ${fmt(n("companies"))}`, p: pct(n("companies") - n("pending_resolve"), n("companies")),
-                  sub: `${fmt(n("unresolved"))} not found · ${fmt(n("low"))} low-confidence skipped${(job.counts.methods as Record<string, number> | undefined)?.snov ? ` · ${fmt((job.counts.methods as Record<string, number>).snov)} via Snov.io` : ""}${(job.counts.methods as Record<string, number> | undefined)?.getleads ? ` · ${fmt((job.counts.methods as Record<string, number>).getleads)} via GetLeads` : ""}${(job.counts.methods as Record<string, number> | undefined)?.apify ? ` · ${fmt((job.counts.methods as Record<string, number>).apify)} via Apify` : ""}` },
+                  sub: `${fmt(n("unresolved"))} not found · ${fmt(n("low"))} low-confidence skipped${(job.counts.methods as Record<string, number> | undefined)?.getleads ? ` · ${fmt((job.counts.methods as Record<string, number>).getleads)} via GetLeads` : ""}${(job.counts.methods as Record<string, number> | undefined)?.apify ? ` · ${fmt((job.counts.methods as Record<string, number>).apify)} via Apify` : ""}` },
                 { key: "search", label: "Blitz ICP search", on: true, value: `${fmt(n("kept"))} contacts`, p: pct(n("searched"), n("resolved")),
                   sub: `${fmt(n("searched"))}/${fmt(n("resolved"))} companies · P1 ${fmt(n("phase1"))} · P2 ${fmt(n("phase2"))} · ${fmt(n("dropped"))} filtered out` },
                 { key: "email", label: "Blitz emails", on: true, value: `${fmt(n("email_blitz"))} found`, p: pct(n("email_tried"), n("email_eligible")),
@@ -4673,17 +4673,13 @@ function EnrichV2Section() {
                   sub: `${fmt(n("getleads_icp_cos"))} companies Blitz missed · searched by domain` },
                 { key: "getleads", label: "GetLeads.io", on: o.getleadsFallback !== false && (n("getleads_tried") > 0 || job.status === "running" && phaseIdx <= ENRICH2_PHASES.indexOf("getleads")), value: `${fmt(n("email_getleads"))} found`, p: pct(n("getleads_tried"), Math.max(0, n("kept") - n("email_blitz"))),
                   sub: `${fmt(n("getleads_tried"))} searched (Blitz misses) · by LinkedIn URL` },
-                { key: "snov", label: "Snov.io emails", on: n("snov_tried") > 0, value: `${fmt(n("email_snov"))} found`, p: pct(n("snov_tried"), Math.max(0, n("kept") - n("email_blitz"))),
-                  sub: `${fmt(n("snov_tried"))} searched (Blitz misses) · name+domain, then LinkedIn URL` },
-                { key: "anymail", label: "Anymail Finder", on: o.anymailFallback, value: `${fmt(n("email_anymail"))} found`, p: pct(n("anymail_tried"), Math.max(0, n("kept") - n("email_blitz") - n("email_getleads") - n("email_snov"))),
+                { key: "anymail", label: "Anymail Finder", on: o.anymailFallback, value: `${fmt(n("email_anymail"))} found`, p: pct(n("anymail_tried"), Math.max(0, n("kept") - n("email_blitz") - n("email_getleads"))),
                   sub: `${fmt(n("anymail_tried"))} searched (Blitz misses)` },
                 { key: "debounce", label: "Debounce", on: true, value: `${fmt(n("debounced"))} / ${fmt(n("with_email"))}`, p: pct(n("debounced"), n("with_email")),
                   sub: `${fmt(n("db_safe"))} safe · ${fmt(n("db_risky"))} risky · ${fmt(n("db_invalid"))} invalid · ${fmt(n("db_unknown"))} unknown` },
                 // Stays visible when the step was switched off / cut short (e.g. Anymail out of credits) but already produced results.
-                { key: "snovverify", label: "Snov.io verify", on: n("snov_verify_tried") > 0, value: `${fmt(n("snov_verify_valid"))} valid`, p: pct(n("snov_verify_tried"), n("verify_eligible")), wrap: true,
-                  sub: `${fmt(n("snov_verify_tried"))}/${fmt(n("verify_eligible"))} Risky/Unknown re-checked · ${fmt(n("snov_verify_valid"))} valid → safe · ${fmt(n("snov_verify_invalid"))} invalid · ${fmt(Math.max(0, n("snov_verify_tried") - n("snov_verified")))} still unsure → Anymail` },
-                { key: "verify", label: "Anymail verify", on: o.anymailVerify || n("verified") > 0, value: `${fmt(n("verify_valid"))} valid`, p: pct(n("verified"), Math.max(0, n("verify_eligible") - n("snov_verified"))), wrap: true,
-                  sub: `${fmt(n("verified"))}/${fmt(Math.max(0, n("verify_eligible") - n("snov_verified")))} left after Debounce · ${fmt(n("verify_valid"))} valid → safe · ${fmt(n("verify_invalid"))} invalid · ${fmt(n("verify_risky"))} still risky${n("verify_eligible") - n("snov_verified") > n("verified") ? ` · ${fmt(n("verify_eligible") - n("snov_verified") - n("verified"))} not checked (keep Debounce's result)` : ""}` },
+                { key: "verify", label: "Anymail verify", on: o.anymailVerify || n("verified") > 0, value: `${fmt(n("verify_valid"))} valid`, p: pct(n("verified"), Math.max(0, n("verify_eligible"))), wrap: true,
+                  sub: `${fmt(n("verified"))}/${fmt(Math.max(0, n("verify_eligible")))} left after Debounce · ${fmt(n("verify_valid"))} valid → safe · ${fmt(n("verify_invalid"))} invalid · ${fmt(n("verify_risky"))} still risky${n("verify_eligible") > n("verified") ? ` · ${fmt(n("verify_eligible") - n("verified"))} not checked (keep Debounce's result)` : ""}` },
                 { key: "phone", label: "Phones", on: o.phones, value: `${fmt(n("phones"))} found`, p: pct(n("phone_tried"), n("email_eligible")),
                   sub: `${fmt(n("phone_tried"))}/${fmt(n("email_eligible"))} looked up` },
                 { key: "save", label: "Saved to Radar", on: true, value: `${fmt(n("saved"))} / ${fmt(n("kept"))}`, p: pct(n("saved"), n("kept")), sub: `${job.vertical} vertical` },
@@ -4715,8 +4711,7 @@ function EnrichV2Section() {
                       : <span className="text-[var(--tag-green-fg)]">Finished — {fmt(n("saved"))} contacts saved to Radar ({job.vertical}).</span>}
                   </p>
                   <div className="grid gap-2 p-4 grid-cols-2 lg:grid-cols-4">
-                    {/* Snov is retired — only show its cards on old jobs that actually ran it. */}
-                    {steps.filter((st) => !(st.key === "snov" || st.key === "snovverify") || st.on).map((st, i) => {
+                    {steps.map((st, i) => {
                       const idx = ENRICH2_PHASES.indexOf(st.key);
                       const active = running && st.key === job.phase;
                       const doneStep = idx < phaseIdx || job.status === "done";

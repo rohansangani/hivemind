@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRadarAccess } from "@/lib/radar/supabase";
 import { blitzKey } from "@/lib/radar/blitz";
-import { snovBalance } from "@/lib/radar/snov";
 
 export const maxDuration = 25;
 export const dynamic = "force-dynamic";
@@ -24,11 +23,6 @@ export async function GET(req: NextRequest) {
       if (n == null) return { label: "Blitz", value: null, error: d.valid === false ? "Blitz rejected the API key" : "Blitz didn't report credits" };
       return { label: "Blitz", value: Number(n).toLocaleString("en-US"), low: Number(n) < 2000 };
     } catch (e) { return { label: "Blitz", value: null, error: (e as Error).message || "Couldn't reach Blitz" }; }
-  };
-
-  const snov = async (): Promise<Item> => {
-    const b = await snovBalance();
-    return b.left == null ? { label: "Snov.io", value: null, error: b.error || "unavailable" } : { label: "Snov.io", value: b.left.toLocaleString("en-US"), low: b.left < 1000 };
   };
 
   const anymail = async (): Promise<Item> => {
