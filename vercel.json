@@ -39,6 +39,10 @@
     {
       "path": "/api/radar/enrich2",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/radar/stats-refresh",
+      "schedule": "*/10 * * * *"
     }
   ]
 }
