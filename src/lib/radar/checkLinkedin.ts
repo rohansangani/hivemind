@@ -383,7 +383,7 @@ export async function runLinkedInCheck(urls: string[], _mode: string | undefined
         // verdict stamps the fact but leaves email_status alone.
         const patch: Record<string, unknown> = { validated_company: company || null, linkedin_checked_at: nowIso };
         if (!contact.company_name && company) patch.company_name = company;
-        if (verdict === "different") patch.email_status = "moved";
+        if (verdict === "different") patch.email_status = "invalid";
 
         // Backfill the LinkedIn-found email if the contact doesn't have one, OR if the one on
         // file is already known-weak (risky/invalid/unknown/moved) — never overwrite a

@@ -885,7 +885,7 @@ async function handleAction(req: NextRequest, userEmail: string | null): Promise
   if (action === "resolve_linkedin_match") {
     const { contactId, moved } = (params || {}) as { contactId?: string; moved?: boolean };
     if (!contactId) return { status: 400, body: { error: "contactId is required" } };
-    if (moved) await patchByFilter("contacts", `id=eq.${contactId}`, { email_status: "moved" });
+    if (moved) await patchByFilter("contacts", `id=eq.${contactId}`, { email_status: "invalid" });
     return { status: 200, body: { ok: true } };
   }
 
