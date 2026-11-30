@@ -1,7 +1,7 @@
 import { radarSql } from "@/lib/radar/supabase";
 
 /**
- * Per-segment dashboard numbers (India = D2C + B2B + Crossborder, US, Crossborder): KPIs and firmographic splits for the
+ * Per-segment dashboard numbers (India = D2C + B2B, US, Crossborder): KPIs and firmographic splits for the
  * segment's ACCOUNTS (account-level analysis only), in a single scan. Crossborder is an overlay vertical — its
  * contacts are those whose `verticals` include it, its accounts' contact counts go by domain.
  *
@@ -19,8 +19,8 @@ export interface SegmentRow { k: string; v: string | null; n: number }
 const esc = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 export async function segmentStats(segment: Segment, sub: string): Promise<{ accounts: SegmentRow[] }> {
-  // Crossborder is part of India, so the India tab includes it (and can also be narrowed to just D2C / B2B / Crossborder).
-  const verts = segment === "tam" || SOURCE_SEGMENTS[segment] ? [] : segment === "india" ? (sub === "D2C" ? ["D2C"] : sub === "B2B" ? ["B2B"] : sub === "Crossborder" ? ["Crossborder"] : ["D2C", "B2B", "Crossborder"]) : segment === "us" ? ["US"] : segment === "eu" ? ["EU"] : segment === "global" ? ["Global"] : ["Crossborder"];
+  // The India tab is B2B + D2C only (Crossborder has its own tab); it can also be narrowed to just D2C / B2B.
+  const verts = segment === "tam" || SOURCE_SEGMENTS[segment] ? [] : segment === "india" ? (sub === "D2C" ? ["D2C"] : sub === "B2B" ? ["B2B"] : sub === "Crossborder" ? ["Crossborder"] : ["D2C", "B2B"]) : segment === "us" ? ["US"] : segment === "eu" ? ["EU"] : segment === "global" ? ["Global"] : ["Crossborder"];
   const vlist = verts.map(esc).join(",");
 
   // An account matches a segment if ANY vertical on its list does (one row can carry several). Its contact count is the
