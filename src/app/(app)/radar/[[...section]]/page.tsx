@@ -609,6 +609,7 @@ interface RadarStats {
   blank_email_contacts: number;
   blank_email_verticals: { B2B: number; D2C: number; US: number; Crossborder?: number; EU?: number; Global?: number; unassigned: number };
   verticals: { B2B: number; D2C: number; US: number; Crossborder?: number; EU?: number; Global?: number };
+  india_accounts?: number; india_contacts?: number; india_blank_email?: number;
   contact_verticals: { B2B: number; D2C: number; US: number; Crossborder?: number; EU?: number; Global?: number };
   contact_status_matrix: StatusMatrixRow[];
   contact_domain_stats: DomainStatsRow[];
@@ -629,6 +630,7 @@ const OVERLAY_VERTICAL = "Crossborder";
 const VERTICAL_COLORS: Record<string, string> = {
   B2B: "var(--tag-blue-fg)",
   D2C: "var(--tag-purple-fg)",
+  India: "var(--tag-blue-fg)",
   Crossborder: "var(--tag-pink-fg)",
   US: "var(--tag-orange-fg)",
   EU: "var(--tag-green-fg)",
@@ -929,15 +931,15 @@ function RadarDashboard() {
       {/* Distribution cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3.5">
         <DistributionCard
-          title="Accounts by vertical"
+          title="Accounts by region"
           meta={`${fmt(acctAssigned)} assigned`}
-          rows={([["B2B", v.B2B], ["D2C", v.D2C], ["US", v.US], ["EU", v.EU || 0], ["Global", v.Global || 0], ["Crossborder", v.Crossborder || 0], ["unassigned", acctUnassigned]] as [string, number][])
+          rows={([["India", stats.india_accounts ?? (v.B2B + v.D2C)], ["Crossborder", v.Crossborder || 0], ["US", v.US], ["EU", v.EU || 0], ["Global", v.Global || 0], ["unassigned", acctUnassigned]] as [string, number][])
             .map(([key, n]) => ({ key, label: key, value: n, color: VERTICAL_COLORS[key] }))}
         />
         <DistributionCard
-          title="Contacts by vertical"
+          title="Contacts by region"
           meta={`${fmt(cvAssigned)} assigned`}
-          rows={([["B2B", cv.B2B, blankV.B2B], ["D2C", cv.D2C, blankV.D2C], ["US", cv.US, blankV.US], ["EU", cv.EU || 0, blankV.EU || 0], ["Global", cv.Global || 0, blankV.Global || 0], ["Crossborder", cv.Crossborder || 0, blankV.Crossborder || 0], ["unassigned", cvUnassigned, blankV.unassigned]] as [string, number, number][])
+          rows={([["India", stats.india_contacts ?? (cv.B2B + cv.D2C), stats.india_blank_email ?? (blankV.B2B + blankV.D2C)], ["Crossborder", cv.Crossborder || 0, blankV.Crossborder || 0], ["US", cv.US, blankV.US], ["EU", cv.EU || 0, blankV.EU || 0], ["Global", cv.Global || 0, blankV.Global || 0], ["unassigned", cvUnassigned, blankV.unassigned]] as [string, number, number][])
             .map(([key, n, blank]) => ({ key, label: key, value: n, color: VERTICAL_COLORS[key], note: blank ? `${fmt(blank)} blank` : "", overlap: key === OVERLAY_VERTICAL }))}
         />
         <DistributionCard
@@ -1033,7 +1035,7 @@ function DistributionCard({ title, meta, rows, className = "" }: {
 }
 
 function ContactStatusMatrix({ stats }: { stats: RadarStats }) {
-  const verticals = ["B2B", "D2C", "US", "EU", "Global", "Crossborder"];
+  const verticals = ["India", "Crossborder", "US", "EU", "Global"];
   const matrix = stats.contact_status_matrix.filter((r) => r.vertical !== "Unassigned");
   const domainStats = stats.contact_domain_stats.filter((r) => r.vertical !== "Unassigned");
 
@@ -1058,17 +1060,17 @@ function ContactStatusMatrix({ stats }: { stats: RadarStats }) {
   return (
     <div className="rounded-xl border border-[var(--hm-border)] bg-[var(--hm-surface)] radar-card">
       <div className="px-5 py-3.5 border-b border-[var(--hm-border)]">
-        <h2 className="text-[13px] font-semibold text-[var(--hm-text)]">Contacts by Vertical &amp; Email Status</h2>
+        <h2 className="text-[13px] font-semibold text-[var(--hm-text)]">Contacts by Region &amp; Email Status</h2>
         <p className="text-[11px] text-[var(--hm-text-tertiary)] mt-0.5">
           <span className="font-semibold" style={{ color: "var(--tag-green-fg)" }}>Safe</span> includes contacts rescued from Risky/Unknown via a real Instantly test send that delivered.
-          {" "}Crossborder ↺ = contacts at Crossborder-account domains — they also count in their own vertical, so they&apos;re left out of Total.
+          {" "}Crossborder ↺ = contacts at Crossborder-account domains — they also count in their own vertical, so they&apos;re left out of Total. India = B2B + D2C.
         </p>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-[12.5px]">
           <thead>
             <tr>
-              <th className="text-left px-3 py-2 text-[11px] font-semibold text-[var(--hm-text-tertiary)] border-b-2 border-[var(--hm-border)]">Vertical</th>
+              <th className="text-left px-3 py-2 text-[11px] font-semibold text-[var(--hm-text-tertiary)] border-b-2 border-[var(--hm-border)]">Region</th>
               {STATUS_META.map((s) => (
                 <th key={s.key} className="text-right px-3 py-2 text-[11px] font-semibold border-b-2 border-[var(--hm-border)]" style={{ color: s.color }}>{s.label}</th>
               ))}
@@ -1112,7 +1114,7 @@ function ContactStatusMatrix({ stats }: { stats: RadarStats }) {
 }
 
 function AccountCoverageTable({ coverage }: { coverage: AccountCoverageRow[] }) {
-  const order = ["B2B", "D2C", "US", "EU", "Global", "Crossborder", "Unassigned"];
+  const order = ["India", "Crossborder", "US", "EU", "Global", "Unassigned"];
   const by: Record<string, AccountCoverageRow> = {};
   for (const r of coverage) by[r.vertical] = r;
   const rows = order.filter((v) => by[v]);
@@ -1122,14 +1124,14 @@ function AccountCoverageTable({ coverage }: { coverage: AccountCoverageRow[] }) 
   return (
     <div className="rounded-xl border border-[var(--hm-border)] bg-[var(--hm-surface)] radar-card">
       <div className="px-5 py-3.5 border-b border-[var(--hm-border)]">
-        <h2 className="text-[13px] font-semibold text-[var(--hm-text)]">Account Coverage by Vertical</h2>
+        <h2 className="text-[13px] font-semibold text-[var(--hm-text)]">Account Coverage by Region</h2>
         <p className="text-[11px] text-[var(--hm-text-tertiary)] mt-0.5">accounts with contacts vs empty</p>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-[12.5px]">
           <thead>
             <tr>
-              <th className="text-left px-3 py-2 text-[11px] font-semibold text-[var(--hm-text-tertiary)] border-b-2 border-[var(--hm-border)]">Vertical</th>
+              <th className="text-left px-3 py-2 text-[11px] font-semibold text-[var(--hm-text-tertiary)] border-b-2 border-[var(--hm-border)]">Region</th>
               <th className="text-right px-3 py-2 text-[11px] font-semibold text-[var(--hm-text-tertiary)] border-b-2 border-[var(--hm-border)]">Accounts</th>
               <th className="text-right px-3 py-2 text-[11px] font-semibold text-[var(--hm-text-tertiary)] border-b-2 border-[var(--hm-border)]">With Contacts</th>
               <th className="text-right px-3 py-2 text-[11px] font-semibold text-[var(--hm-text-tertiary)] border-b-2 border-[var(--hm-border)]">Empty</th>
@@ -2094,6 +2096,7 @@ function initials(name: string): string {
 // the same colour everywhere — B2B blue, D2C purple, US orange, else gray.
 const VERTICAL_TAG: Record<string, string> = {
   B2B: "bg-[var(--tag-blue-bg)] text-[var(--tag-blue-fg)]",
+  INDIA: "bg-[var(--tag-blue-bg)] text-[var(--tag-blue-fg)]",
   D2C: "bg-[var(--tag-purple-bg)] text-[var(--tag-purple-fg)]",
   CROSSBORDER: "bg-[var(--tag-pink-bg)] text-[var(--tag-pink-fg)]",
   US: "bg-[var(--tag-orange-bg)] text-[var(--tag-orange-fg)]",

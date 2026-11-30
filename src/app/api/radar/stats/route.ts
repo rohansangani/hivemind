@@ -29,18 +29,27 @@ async function computeStats() {
     const V = ["B2B", "D2C", "US", "Crossborder", "EU", "Global"];
     const ne = "hubspot_excluded IS NOT TRUE";
     const blank = `(email IS NULL OR email = '') AND ${ne}`;
-    const [accRows, accTotalRows, conRows, statusMatrix, domainStats, accountCoverage, growthRaw] = await Promise.all([
+    const IN = "ARRAY['B2B','D2C']";
+    const [accRows, accTotalRows, conRows, statusMatrix, domainStats, accountCoverage, growthRaw, inStatus, inDomains, inCoverage] = await Promise.all([
       // An account counts under every vertical on its list (one row can carry several).
       radarSql<{ vertical: string | null; n: number }>("SELECT v AS vertical, count(*)::int n FROM accounts, LATERAL unnest(CASE WHEN verticals IS NULL OR cardinality(verticals) = 0 THEN ARRAY[vertical] ELSE verticals END) v GROUP BY v"),
-      radarSql<{ n: number; assigned: number }>("SELECT count(*)::int n, count(*) FILTER (WHERE cardinality(verticals) > 0)::int assigned FROM accounts"),
-      radarSql<Record<string, number>>(`SELECT count(*) FILTER (WHERE ${ne})::int total, count(*) FILTER (WHERE ${blank})::int blank, count(*) FILTER (WHERE vertical IS NULL AND ${blank})::int blank_unassigned, ${
+      radarSql<{ n: number; assigned: number; india: number }>("SELECT count(*)::int n, count(*) FILTER (WHERE cardinality(verticals) > 0)::int assigned, count(*) FILTER (WHERE verticals && ARRAY['B2B','D2C'])::int india FROM accounts"),
+      radarSql<Record<string, number>>(`SELECT count(*) FILTER (WHERE ${ne})::int total, count(*) FILTER (WHERE ${blank})::int blank, count(*) FILTER (WHERE vertical IS NULL AND ${blank})::int blank_unassigned, count(*) FILTER (WHERE verticals && ARRAY['B2B','D2C'] AND ${ne})::int c_india, count(*) FILTER (WHERE verticals && ARRAY['B2B','D2C'] AND ${blank})::int b_india, ${
         V.map((v) => `count(*) FILTER (WHERE '${v}' = ANY(verticals) AND ${ne})::int c_${v}, count(*) FILTER (WHERE '${v}' = ANY(verticals) AND ${blank})::int b_${v}`).join(", ")
       } FROM contacts`),
       rpc("get_contact_status_matrix"),
       rpc("get_contact_domain_stats"),
       rpc("get_account_coverage"),
       rpc<GrowthRow>("read_growth_snapshots"),
+      // India = B2B or D2C counted DISTINCTLY (a contact/account in both appears once), for the dashboard tables.
+      radarSql<{ vertical: string; status: string; n: number }>(`SELECT 'India' vertical, COALESCE(email_status,'unvalidated') status, COUNT(*)::int n FROM contacts WHERE verticals && ${IN} AND email IS NOT NULL AND email <> '' AND ${ne} GROUP BY 2`),
+      radarSql<{ vertical: string; contacts: number; domains: number; avg_per_domain: number }>(`SELECT 'India' vertical, COUNT(*)::int contacts, COUNT(DISTINCT domain)::int domains, ROUND(COUNT(*)::numeric / NULLIF(COUNT(DISTINCT domain),0), 1) avg_per_domain FROM contacts WHERE verticals && ${IN} AND domain IS NOT NULL AND domain <> '' AND ${ne}`),
+      radarSql<{ vertical: string; total: number; with_contacts: number }>(`SELECT 'India' vertical, COUNT(*)::int total, COUNT(*) FILTER (WHERE cc.account_id IS NOT NULL OR bd.d IS NOT NULL)::int with_contacts FROM accounts a
+        LEFT JOIN (SELECT DISTINCT account_id FROM contacts WHERE account_id IS NOT NULL AND ${ne}) cc ON cc.account_id = a.id
+        LEFT JOIN (SELECT DISTINCT c.match_domain d FROM contacts c, unnest(c.extra_verticals) v WHERE v IN ('B2B','D2C') AND c.match_domain IS NOT NULL AND c.${ne}) bd ON bd.d = lower(a.domain)
+        WHERE a.verticals && ${IN}`),
     ]);
+    const notIndia = (r: { vertical?: unknown }) => r.vertical !== "B2B" && r.vertical !== "D2C";
     const accBy = (v: string) => accRows.find((r) => r.vertical === v)?.n ?? 0;
     const totalAccounts = accTotalRows[0]?.n ?? 0;
     const c = conRows[0] || {};
@@ -62,17 +71,21 @@ async function computeStats() {
 
     return {
       growth,
-      account_coverage: accountCoverage,
+      account_coverage: [...accountCoverage.filter(notIndia), ...inCoverage],
       total_accounts: totalAccounts,
       // Distinct accounts with at least one vertical (the per-vertical counts overlap: one row can carry several).
       accounts_assigned: accTotalRows[0]?.assigned ?? 0,
+      // India = B2B or D2C (distinct, so an account in both counts once).
+      india_accounts: accTotalRows[0]?.india ?? 0,
+      india_contacts: c.c_india ?? 0,
+      india_blank_email: c.b_india ?? 0,
       total_contacts: totalContacts,
       blank_email_contacts: blankEmailContacts,
       blank_email_verticals: { B2B: blankB2B, D2C: blankD2C, US: blankUS, Crossborder: blankCB, EU: blankEU, Global: blankGlobal, unassigned: blankUnassigned },
       verticals: { B2B: b2bAccounts, D2C: d2cAccounts, US: usAccounts, Crossborder: cbAccounts, EU: euAccounts, Global: globalAccounts },
       contact_verticals: { B2B: b2bContacts, D2C: d2cContacts, US: usContacts, Crossborder: cbContacts, EU: euContacts, Global: globalContacts },
-      contact_status_matrix: statusMatrix,
-      contact_domain_stats: domainStats,
+      contact_status_matrix: [...statusMatrix.filter(notIndia), ...inStatus],
+      contact_domain_stats: [...domainStats.filter(notIndia), ...inDomains],
     };
 }
 
