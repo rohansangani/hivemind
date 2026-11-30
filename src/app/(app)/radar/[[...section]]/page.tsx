@@ -9492,7 +9492,6 @@ function EmailValidationPanel() {
           return (
             <SourceCards running={job.status === "running"} cards={[
               { label: "Started with", value: `${f(totalEmails)} emails`, p: pc(job.processed || 0, totalEmails), sub: `${f(job.processed || 0)} processed${skipped ? ` · ${f(skipped)} skipped (already safe)` : ""}` },
-              ...(snov > 0 ? [{ label: "Snov.io (old jobs)", value: `${f(snov)} settled`, p: pc(snov, totalEmails), sub: `${f(snovValid)} valid · ${f(snovInvalid)} invalid · ${f(Math.max(0, totalEmails - skipped - snov))} passed to Anymail` }] : []),
               { label: "Anymail", value: `${f(anymail)} checked`, p: pc(anymail, Math.max(1, totalEmails - skipped - snov)), sub: `${f(anyValid)} valid · ${f(summary.risky)} risky · ${f(anyInvalid)} invalid${summary.failed ? ` · ${f(summary.failed)} couldn't verify` : ""}` },
               { label: "Saved to Radar", value: `${f(saved)} / ${f(totalEmails)}`, p: pc(saved, totalEmails), sub: `${f(summary.existing)} existing updated · ${f(summary.added)} new added` },
             ]} />
@@ -9782,13 +9781,11 @@ function EmailFinderPanel() {
           const anyFound = Math.max(0, summary.found - snov - lf);
           const toSnov = Math.max(0, total - lf);
           const toAnymail = Math.max(0, toSnov - snov);
-          const showSnov = snov > 0;   // only old jobs ran Snov
           const saved = summary.added + summary.updated;
           return (
             <SourceCards running={job.status === "running"} cards={[
               { label: "Started with", value: `${f(total)} people`, p: pc(job.processed || 0, total), sub: `${f(job.processed || 0)} searched so far` },
-              ...(showLf ? [{ label: "DeBounce Lead Finder (1st)", value: `${f(lf)} found`, p: pc(lf, Math.max(1, lfTried)), sub: `${f(lfTried)} searched · ${f(lfTried * 40)} credits · ${f(toSnov)} → ${showSnov ? "Snov.io" : "Anymail"}` }] : []),
-              ...(showSnov ? [{ label: "Snov.io (old jobs)", value: `${f(snov)} found`, p: pc(snov, Math.max(1, toSnov)), sub: `${f(toAnymail)} not found → passed to Anymail` }] : []),
+              ...(showLf ? [{ label: "DeBounce Lead Finder (1st)", value: `${f(lf)} found`, p: pc(lf, Math.max(1, lfTried)), sub: `${f(lfTried)} searched · ${f(lfTried * 40)} credits · ${f(toSnov)} → Anymail` }] : []),
               { label: showLf ? "Anymail (2nd)" : "Anymail", value: `${f(anyFound)} found`, p: pc(anyFound, Math.max(1, toAnymail)), sub: `${f(summary.notFound)} not found by any${summary.failed ? ` · ${f(summary.failed)} couldn't search` : ""}` },
               { label: "Saved to Radar", value: `${f(saved)} / ${f(summary.found)}`, p: pc(saved, summary.found), sub: `${f(summary.added)} new added · ${f(summary.updated)} existing updated` },
             ]} />
