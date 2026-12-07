@@ -198,8 +198,8 @@ export async function refreshCounts(jobId: number): Promise<Record<string, unkno
       'verify_eligible', p.verify_eligible, 'verified', p.verified, 'verify_valid', p.verify_valid,
       'snov_verify_tried', p.snov_verify_tried, 'snov_verified', p.snov_verified, 'snov_verify_valid', p.snov_verify_valid, 'snov_verify_invalid', p.snov_verify_invalid,
       'final_safe', p.final_safe, 'final_risky', p.final_risky, 'final_invalid', p.final_invalid, 'final_unknown', p.final_unknown,
-      'phone_tried', p.phone_tried, 'phones', p.phones, 'phone_blitz', p.phone_blitz, 'phone_blitz_tried', p.phone_blitz_tried, 'saved', p.saved
-    ) AS c
+      'phone_tried', p.phone_tried, 'phones', p.phones, 'saved', p.saved
+    ) || jsonb_build_object('carried', p.carried, 'email_eligible_new', p.email_eligible_new, 'phone_blitz', p.phone_blitz, 'phone_blitz_tried', p.phone_blitz_tried) AS c
     FROM (SELECT
       count(*) total,
       count(*) FILTER (WHERE from_radar) from_radar,
@@ -208,16 +208,18 @@ export async function refreshCounts(jobId: number): Promise<Record<string, unkno
       count(*) FILTER (WHERE dropped_reason IS NULL AND phase = 1) p1,
       count(*) FILTER (WHERE dropped_reason IS NULL AND phase = 2) p2,
       count(*) FILTER (WHERE dropped_reason IS NULL AND linkedin_url IS NOT NULL) email_eligible,
-      count(*) FILTER (WHERE dropped_reason IS NULL AND email_tried) email_tried,
+      count(*) FILTER (WHERE dropped_reason IS NULL AND from_radar AND email_source = 'radar') carried,
+      count(*) FILTER (WHERE dropped_reason IS NULL AND linkedin_url IS NOT NULL AND email_source IS DISTINCT FROM 'radar') email_eligible_new,
+      count(*) FILTER (WHERE dropped_reason IS NULL AND email_tried AND email_source IS DISTINCT FROM 'radar') email_tried,
       count(*) FILTER (WHERE dropped_reason IS NULL AND email_source = 'blitz') email_blitz,
       count(*) FILTER (WHERE dropped_reason IS NULL AND raw->>'src' = 'getleads') getleads_icp_people,
-      count(*) FILTER (WHERE dropped_reason IS NULL AND getleads_tried) getleads_tried,
+      count(*) FILTER (WHERE dropped_reason IS NULL AND getleads_tried AND email_source IS DISTINCT FROM 'radar') getleads_tried,
       count(*) FILTER (WHERE dropped_reason IS NULL AND getleads_phone_tried) getleads_phone_tried,
       count(*) FILTER (WHERE dropped_reason IS NULL AND phone_source = 'getleads') phone_getleads,
       count(*) FILTER (WHERE dropped_reason IS NULL AND email_source = 'getleads') email_getleads,
       count(*) FILTER (WHERE dropped_reason IS NULL AND snov_tried) snov_tried,
       count(*) FILTER (WHERE dropped_reason IS NULL AND email_source = 'snov') email_snov,
-      count(*) FILTER (WHERE dropped_reason IS NULL AND anymail_tried) anymail_tried,
+      count(*) FILTER (WHERE dropped_reason IS NULL AND anymail_tried AND email_source IS DISTINCT FROM 'radar') anymail_tried,
       count(*) FILTER (WHERE dropped_reason IS NULL AND email_source = 'anymail') email_anymail,
       count(*) FILTER (WHERE dropped_reason IS NULL AND email IS NOT NULL) with_email,
       count(*) FILTER (WHERE dropped_reason IS NULL AND debounce_result IS NOT NULL) debounced,
@@ -225,8 +227,8 @@ export async function refreshCounts(jobId: number): Promise<Record<string, unkno
       count(*) FILTER (WHERE dropped_reason IS NULL AND debounce_result = 'risky') db_risky,
       count(*) FILTER (WHERE dropped_reason IS NULL AND debounce_result = 'invalid') db_invalid,
       count(*) FILTER (WHERE dropped_reason IS NULL AND debounce_result IN ('unknown','error')) db_unknown,
-      count(*) FILTER (WHERE dropped_reason IS NULL AND debounce_result IN ('risky','unknown','error')) verify_eligible,
-      count(*) FILTER (WHERE dropped_reason IS NULL AND verify_result IS NOT NULL AND verify_source IS DISTINCT FROM 'snov') verified,
+      count(*) FILTER (WHERE dropped_reason IS NULL AND debounce_result IN ('risky','unknown','error') AND verify_result IS DISTINCT FROM 'radar') verify_eligible,
+      count(*) FILTER (WHERE dropped_reason IS NULL AND verify_result IS NOT NULL AND verify_result <> 'radar' AND verify_source IS DISTINCT FROM 'snov') verified,
       count(*) FILTER (WHERE dropped_reason IS NULL AND verify_result = 'valid' AND verify_source IS DISTINCT FROM 'snov') verify_valid,
       count(*) FILTER (WHERE dropped_reason IS NULL AND verify_result = 'invalid' AND verify_source IS DISTINCT FROM 'snov') verify_invalid,
       count(*) FILTER (WHERE dropped_reason IS NULL AND verify_result = 'risky' AND verify_source IS DISTINCT FROM 'snov') verify_risky,
