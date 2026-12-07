@@ -30,7 +30,7 @@ import { getleadsConfigured, getleadsEmailsByLinkedin, getleadsEnrichByLinkedin,
 import { ISO_COUNTRY_NAMES } from "@/lib/radar/countryNames";
 import {
   blitzKey, mapPool, BLITZ_INFLIGHT, BlitzUnavailableError, blitzDomainToLinkedin, blitzCompanySearchByName,
-  blitzWaterfallIcp, blitzWorkEmail, blitzPhone, type BlitzIcpTier, type BlitzIcpResult,
+  blitzWaterfallIcp, blitzWorkEmail, blitzPhone, blitzCompanyMatch, type BlitzIcpTier, type BlitzIcpResult,
 } from "@/lib/radar/blitz";
 
 export type EnrichPhase = "reuse" | "resolve" | "search" | "getleadsicp" | "email" | "getleads" | "anymail" | "debounce" | "verify" | "phone" | "getleadsphone" | "save" | "done";
@@ -112,8 +112,12 @@ export function departmentOf(title: string, tierNo: number): string | null {
   return null;
 }
 const ALWAYS_DROP = /\b(intern|internship|trainee|student|apprentice)\b/i;
-// Junior support is always dropped; HR & finance only when the job's option is on.
+// Always dropped on every job: junior support, HR & finance, software developers (a founder / CEO / owner / president title wearing one of those hats is kept).
 const JUNIOR_SUPPORT = /\b(junior|jr\.?|associate|agent|representative|executive|advisor)\b.*\b(support|customer care|helpdesk|help desk|service desk|call cent(er|re))\b|\b(support|customer care|helpdesk|help desk|call cent(er|re))\b.*\b(executive|associate|agent|representative|advisor)\b/i;
+const SOFTWARE_DEV = /\b((software|web|full[- ]?stack|front[- ]?end|back[- ]?end|mobile|app|application|java|python|php|react|node|\.net|ios|android|ui|backend|frontend)\s+(developer|engineer|programmer)s?|sde[- ]?[0-9i]*|(senior |junior |lead |principal |staff )?(developer|programmer)s?)\b/i;
+const OWNER_TITLE = /\b(founder|co-?founder|ceo|chief executive|owner|president|managing director|chairman)\b/i;
+/** HR / finance / software-developer titles — dropped on every job, even a CFO or CHRO; only an owner-type title keeps them. */
+const ALWAYS_OFF_FUNCTION = (t: string) => (HR_FINANCE.test(t) || SOFTWARE_DEV.test(t)) && !OWNER_TITLE.test(t);
 const HR_FINANCE = /\b(hr|human resources?|talent|recruit\w*|people (ops|operations|partner)|payroll|finance|financial|accounts?|accountant|accounting|audit\w*|tax|treasury|controller)\b/i;
 
 /* ── Helpers ───────────────────────────────────────────────────────────── */
@@ -612,7 +616,7 @@ async function reuseFromRadar(job: EnrichJobRow, companies: { id: number; job_id
     if (!cur) acc.set(a.d, { name: a.name, linkedin_url: a.linkedin_url });
     else { cur.name = cur.name || a.name; cur.linkedin_url = cur.linkedin_url || a.linkedin_url; }
   }
-  const usable = (t: string | null) => !(t && (ALWAYS_DROP.test(t) || JUNIOR_SUPPORT.test(t)));
+  const usable = (t: string | null) => !(t && (ALWAYS_DROP.test(t) || JUNIOR_SUPPORT.test(t) || ALWAYS_OFF_FUNCTION(t)));
   const byDomain = new Map<string, Record<string, string | null>[]>();
   for (const c of contacts) {
     if (!usable(c.title)) continue;
@@ -737,6 +741,10 @@ async function resolveCompany(co: Record<string, unknown>, key: string): Promise
     if ((hit = await tryDomain(alt))) return { ...base, company_linkedin_url: hit.url, company_name: hit.name, resolve_method: "alt", confidence: "high", status: "resolved" };
   }
 
+  // Blitz Company Match (domain + brand name together): resolves many that domain-to-linkedin and plain name search miss. Exact domain = high, a plain "matched" = medium.
+  const cm = await blitzCompanyMatch(domain, String(co.brand || "").trim() || null, key).catch(() => null);
+  if (cm) return { ...base, company_linkedin_url: cm.url, company_name: cm.name, resolve_method: "blitz_match", confidence: cm.exact ? "high" : "medium", status: "resolved" };
+
   // Brand-name search: domain stem, brand, stem with separators as spaces.
   const stem = stemOf(domain);
   const names = [...new Set([stem, String(co.brand || ""), stem.replace(/[-_]+/g, " ")].map((n) => n.trim()).filter(Boolean))];
@@ -803,7 +811,8 @@ function personRow(job: EnrichJobRow, co: Record<string, unknown>, r: BlitzIcpRe
   if (ALWAYS_DROP.test(title)) dropped = "intern/trainee/student";
   else if (tierNo === 7 && !department) dropped = "no department keyword (tier 7)";
   else if (tierNo !== 1 && JUNIOR_SUPPORT.test(title)) dropped = "junior support";
-  else if (job.options.excludeSupportHrFinance && tierNo !== 1 && HR_FINANCE.test(title)) dropped = "HR / finance";
+  else if (HR_FINANCE.test(title) && !OWNER_TITLE.test(title)) dropped = "HR / finance";
+  else if (SOFTWARE_DEV.test(title) && !OWNER_TITLE.test(title)) dropped = "software developer";
   const full = (p.full_name || [p.first_name, p.last_name].filter(Boolean).join(" ") || "").trim();
   return {
     job_id: job.id, company_id: co.id, domain: co.domain,

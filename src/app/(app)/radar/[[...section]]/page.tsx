@@ -4470,7 +4470,7 @@ function EnrichV2Section() {
     if (!confirm(`Enrich ${companies.length.toLocaleString()} compan${companies.length === 1 ? "y" : "ies"}?${splitNote}\n\nUp to ${maxPer} contacts each → up to ~${credits.toLocaleString()} Blitz records for people, plus 1 per email found. Debounce and Anymail charges apply per email.`)) return;
     setStarting(true);
     try {
-      const options = { maxPerCompany: maxPer, primary, blitzBelow, getleadsFallback, getleadsIcp, getleadsTopUp, anymailFallback, anymailVerify, phones, excludeSupportHrFinance: excludeShf, apifyFallback, useRadarFirst, countries: splitList(countriesText), cities: splitList(citiesText) };
+      const options = { maxPerCompany: maxPer, primary, blitzBelow, getleadsFallback, getleadsIcp, getleadsTopUp, anymailFallback, anymailVerify, phones, excludeSupportHrFinance: true, apifyFallback, useRadarFirst, countries: splitList(countriesText), cities: splitList(citiesText) };
       const size = Math.ceil(companies.length / parts);
       const started: Enrich2Job[] = [];
       for (let i = 0; i < parts; i++) {
@@ -4633,7 +4633,7 @@ function EnrichV2Section() {
           {toggle(apifyFallback, setApifyFallback, "Apify LinkedIn finder for companies still missing", "Last pass for domains GetLeads and Blitz can't match · ~$0.009 per company page found, nothing for misses")}
           {toggle(getleadsIcp, setGetleadsIcp, primary === "getleads" ? "GetLeads.io first for company page + ICP people" : "GetLeads.io for companies Blitz misses", primary === "getleads" ? "Company LinkedIn page by domain, then ICP contacts by domain (same titles) for every company — Blitz only fills the companies GetLeads covers thinly · no per-record credit" : "Finds the company LinkedIn page by domain, and ICP contacts (same titles) at companies Blitz found nobody at · no per-record credit")}
           {primary === "blitz" && toggle(getleadsTopUp, setGetleadsTopUp, "GetLeads.io top-up for thin companies", "Also fills open slots at companies where Blitz found fewer people than your max per company (senior ICP titles only) · needs the toggle above")}
-          {toggle(excludeShf, setExcludeShf, "Drop HR & finance titles", "Interns, trainees, students and junior support are always dropped")}
+          <div className="text-xs text-[var(--hm-text-tertiary)]">Always dropped: interns, trainees, students, junior support, HR &amp; finance, software developers (unless the title is founder / CEO / owner / president)</div>
           {toggle(getleadsFallback, setGetleadsFallback, primary === "getleads" ? "GetLeads.io first for emails + phones" : "GetLeads.io for missing emails + phones", primary === "getleads" ? "LinkedIn URL lookup before Blitz, for people GetLeads' search had no email / phone for · fair-use budget, no per-email credit" : "LinkedIn URL lookup right after Blitz, for whoever Blitz has no email / phone for · fair-use budget, no per-email credit")}
           {toggle(anymailFallback, setAnymailFallback, "Anymail Finder for missing emails", "LinkedIn URL search for whoever GetLeads and Blitz missed · 1 credit per email found")}
           {toggle(anymailVerify, setAnymailVerify, "Anymail verify what's still Risky / Unknown", "Second pass on whatever Debounce called Risky / Unknown · 0.2 credit each")}
@@ -4685,7 +4685,7 @@ function EnrichV2Section() {
                 { key: "reuse", label: "Already in Radar", on: o.useRadarFirst !== false, value: `${fmt(n("from_radar_people"))} contacts`, p: phaseIdx > 0 || job.status === "done" ? 100 : 0,
                   sub: `${fmt(n("from_radar_companies"))} companies covered from Radar — no credits used` },
                 { key: "resolve", label: "Company LinkedIn", on: true, value: `${fmt(n("resolved"))} / ${fmt(n("companies"))}`, p: pct(n("companies") - n("pending_resolve"), n("companies")),
-                  sub: `${fmt(n("unresolved"))} not found · ${fmt(n("low"))} low-confidence skipped${(job.counts.methods as Record<string, number> | undefined)?.getleads ? ` · ${fmt((job.counts.methods as Record<string, number>).getleads)} via GetLeads` : ""}${(job.counts.methods as Record<string, number> | undefined)?.apify ? ` · ${fmt((job.counts.methods as Record<string, number>).apify)} via Apify` : ""}` },
+                  sub: `${fmt(n("unresolved"))} not found · ${fmt(n("low"))} low-confidence skipped${(job.counts.methods as Record<string, number> | undefined)?.getleads ? ` · ${fmt((job.counts.methods as Record<string, number>).getleads)} via GetLeads` : ""}${(job.counts.methods as Record<string, number> | undefined)?.apify ? ` · ${fmt((job.counts.methods as Record<string, number>).apify)} via Apify` : ""}${(job.counts.methods as Record<string, number> | undefined)?.blitz_match ? ` · ${fmt((job.counts.methods as Record<string, number>).blitz_match)} via Blitz match` : ""}` },
                 { key: "search", label: "Blitz ICP search", on: true, value: `${fmt(n("kept"))} contacts`, p: pct(n("searched"), n("resolved")),
                   sub: `${fmt(n("searched"))}/${fmt(n("resolved"))} companies · P1 ${fmt(n("phase1"))} · P2 ${fmt(n("phase2"))} · ${fmt(n("dropped"))} filtered out` },
                 { key: "email", label: "Blitz emails", on: true, value: `${fmt(n("email_blitz"))} found`, p: pct(n("email_tried"), n("email_eligible_new")),

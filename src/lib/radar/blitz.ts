@@ -137,6 +137,20 @@ export async function blitzCompanySearchByName(names: string[], key: string): Pr
   return d?.results || [];
 }
 
+/** Blitz Company Match: domain (+ optional name) → best LinkedIn company page. Matches AND ambiguous cost 1 record, not_found is free.
+ * Reads confidence + the candidate's own domain so the caller can tell a real hit from a lookalike. */
+export async function blitzCompanyMatch(domain: string, name: string | null, key: string): Promise<{ url: string; name: string | null; domain: string | null; confidence: number | null; exact: boolean } | null> {
+  type M = { linkedin_url?: string | null; name?: string | null; domain?: string | null; confidence?: number | null };
+  const d = await blitzPost<{ status?: string; match?: M | null; candidates?: M[] | null }>("/v2/identity/company-match", { company_domain: domain, ...(name ? { company_name: name } : {}) }, key);
+  if (!d || d.status === "not_found") return null;
+  const norm = (x?: string | null) => (x || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
+  const all = [d.match, ...(d.candidates || [])].filter((m): m is M => !!m && !!m.linkedin_url);
+  const exact = all.find((m) => norm(m.domain) === norm(domain));
+  const pick = exact || (d.status === "matched" ? all[0] : undefined);
+  if (!pick) return null;
+  return { url: String(pick.linkedin_url), name: pick.name || null, domain: pick.domain || null, confidence: pick.confidence ?? null, exact: !!exact };
+}
+
 export interface BlitzIcpTier { include_title: string[]; exclude_title?: string[]; include_active_jobs?: boolean; include_past_jobs?: boolean; /** ISO-2 country codes / city names (each list max 10); omit to search worldwide. */ location?: { country_code?: string[]; city?: string[] } }
 export interface BlitzIcpResult { icp: number; ranking?: number; person: BlitzPerson & { connections_count?: number } }
 export async function blitzWaterfallIcp(companyLinkedinUrl: string, cascade: BlitzIcpTier[], maxResults: number, key: string): Promise<BlitzIcpResult[] | null> {
