@@ -4733,7 +4733,7 @@ function EnrichV2Section() {
                     </span>
                   </div>
                   <p className="px-4 pt-3 text-[12.5px] flex items-center gap-2 min-h-[20px]">
-                    {running ? (<><span className="w-3 h-3 border-2 border-[var(--hm-border)] border-t-[var(--hm-text)] rounded-full animate-spin flex-shrink-0" /><span className="text-[var(--hm-text)] truncate">{job.stage?.startsWith("Retrying after an error:") ? `Hit a snag — retrying automatically (${explainError(job.stage.slice(24)).title})` : job.stage || "Waiting for the next step…"}</span></>)
+                    {running ? (<><span className="w-3 h-3 border-2 border-[var(--hm-border)] border-t-[var(--hm-text)] rounded-full animate-spin flex-shrink-0" /><span className="text-[var(--hm-text)] break-words">{job.stage?.startsWith("Retrying after an error:") ? `Hit a snag — retrying automatically (${explainError(job.stage.slice(24)).title})` : job.stage || "Waiting for the next step…"}</span></>)
                       : job.status === "error" ? <ErrorNote raw={job.error} />
                       : job.status === "cancelled" ? <span className="text-[var(--hm-text-tertiary)]">Stopped by you — results so far are kept (not saved to Radar). Resume to finish.</span>
                       : <span className="text-[var(--tag-green-fg)]">Finished — {fmt(n("saved"))} contacts saved to Radar ({job.vertical}).</span>}
@@ -4755,7 +4755,7 @@ function EnrichV2Section() {
                           <div className="mt-1.5 h-1 rounded-full bg-[var(--hm-bg-tertiary)] overflow-hidden">
                             <div className="h-full rounded-full transition-[width] duration-700" style={{ width: `${st.on ? (doneStep ? 100 : st.p) : 0}%`, background: doneStep ? "var(--tag-green-fg)" : "var(--hm-primary)" }} />
                           </div>
-                          <p className={`mt-1 text-[10.5px] text-[var(--hm-text-tertiary)] ${"wrap" in st && st.wrap ? "" : "truncate"}`} title={st.sub}>{st.on ? st.sub : "Skipped for this job"}</p>
+                          <p className="mt-1 text-[10.5px] text-[var(--hm-text-tertiary)] break-words" title={st.sub}>{st.on ? st.sub : "Skipped for this job"}</p>
                         </div>
                       );
                     })}
