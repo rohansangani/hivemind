@@ -95,6 +95,17 @@ export async function insertRows<T = Record<string, unknown>>(
   if (!RADAR_SUPABASE_URL || !RADAR_SUPABASE_SERVICE_KEY) {
     throw new Error("Radar Supabase service key is not configured");
   }
+  // PostgREST bulk insert needs one identical key set per request (else 400 PGRST102 "All object keys must match").
+  // Rows that skip a column can't be padded with null (that would overwrite on merge), so split by shape.
+  if (rows.length > 1) {
+    const groups = new Map<string, Record<string, unknown>[]>();
+    for (const r of rows) { const k = Object.keys(r).sort().join(","); const g = groups.get(k); if (g) g.push(r); else groups.set(k, [r]); }
+    if (groups.size > 1) {
+      const out: T[] = [];
+      for (const g of groups.values()) out.push(...(await insertRows<T>(table, g, opts)));
+      return out;
+    }
+  }
   const qs = opts.onConflict ? `?on_conflict=${encodeURIComponent(opts.onConflict)}` : "";
   const resolution = opts.ignoreDuplicates ? "resolution=ignore-duplicates" : opts.merge ? "resolution=merge-duplicates" : "";
   const ret = opts.returnMinimal ? "return=minimal" : "return=representation";
