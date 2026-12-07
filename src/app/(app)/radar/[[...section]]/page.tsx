@@ -4701,10 +4701,10 @@ function EnrichV2Section() {
                 // Stays visible when the step was switched off / cut short (e.g. Anymail out of credits) but already produced results.
                 { key: "verify", label: "Anymail verify", on: o.anymailVerify || n("verified") > 0, value: `${fmt(n("verify_valid"))} valid`, p: pct(n("verified"), Math.max(0, n("verify_eligible"))), wrap: true,
                   sub: `${fmt(n("verified"))}/${fmt(Math.max(0, n("verify_eligible")))} left after Debounce · ${fmt(n("verify_valid"))} valid → safe · ${fmt(n("verify_invalid"))} invalid · ${fmt(n("verify_risky"))} still risky${n("verify_eligible") > n("verified") ? ` · ${fmt(n("verify_eligible") - n("verified"))} not checked (keep Debounce's result)` : ""}` },
-                { key: "phone", label: "Phones", on: o.phones, value: `${fmt(n("phones"))} found`, p: pct(n("phone_tried"), n("email_eligible")),
-                  sub: `${fmt(n("phone_tried"))}/${fmt(n("email_eligible"))} looked up` },
+                { key: "phone", label: "Phones", on: o.phones, value: `${fmt(n("phone_blitz"))} found`, p: pct(n("phone_blitz_tried"), n("email_eligible")),
+                  sub: `${fmt(n("phone_blitz_tried"))}/${fmt(n("email_eligible"))} looked up${primary === "getleads" ? " (GetLeads misses)" : ""} · ${fmt(n("phones"))} phones total` },
                                 { key: "getleadsphone", label: "GetLeads phones", on: o.phones && o.getleadsFallback !== false && (n("getleads_phone_tried") > 0 || job.status === "running" && phaseIdx <= PH.indexOf("getleadsphone")), value: `${fmt(n("phone_getleads"))} found`, p: pct(n("getleads_phone_tried"), Math.max(0, n("email_eligible") - n("phones") + n("phone_getleads"))),
-                  sub: `${fmt(n("getleads_phone_tried"))} looked up (Blitz misses) · mobile / direct dial` },
+                  sub: `${fmt(n("getleads_phone_tried"))} looked up${primary === "getleads" ? "" : " (Blitz misses)"} · mobile / direct dial` },
                 { key: "save", label: "Saved to Radar", on: true, value: `${fmt(n("saved"))} / ${fmt(n("kept"))}`, p: pct(n("saved"), n("kept")), sub: `${job.vertical} vertical` },
               ].sort((x, y) => PH.indexOf(x.key) - PH.indexOf(y.key));
               return (

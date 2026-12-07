@@ -198,7 +198,7 @@ export async function refreshCounts(jobId: number): Promise<Record<string, unkno
       'verify_eligible', p.verify_eligible, 'verified', p.verified, 'verify_valid', p.verify_valid,
       'snov_verify_tried', p.snov_verify_tried, 'snov_verified', p.snov_verified, 'snov_verify_valid', p.snov_verify_valid, 'snov_verify_invalid', p.snov_verify_invalid,
       'final_safe', p.final_safe, 'final_risky', p.final_risky, 'final_invalid', p.final_invalid, 'final_unknown', p.final_unknown,
-      'phone_tried', p.phone_tried, 'phones', p.phones, 'saved', p.saved
+      'phone_tried', p.phone_tried, 'phones', p.phones, 'phone_blitz', p.phone_blitz, 'phone_blitz_tried', p.phone_blitz_tried, 'saved', p.saved
     ) AS c
     FROM (SELECT
       count(*) total,
@@ -240,6 +240,8 @@ export async function refreshCounts(jobId: number): Promise<Record<string, unkno
       count(*) FILTER (WHERE dropped_reason IS NULL AND final_status = 'unknown') final_unknown,
       count(*) FILTER (WHERE dropped_reason IS NULL AND phone_tried) phone_tried,
       count(*) FILTER (WHERE dropped_reason IS NULL AND phone IS NOT NULL) phones,
+      count(*) FILTER (WHERE dropped_reason IS NULL AND phone_source = 'blitz') phone_blitz,
+      count(*) FILTER (WHERE dropped_reason IS NULL AND phone_tried AND coalesce(phone_source,'') <> 'getleads' AND NOT coalesce(from_radar,false)) phone_blitz_tried,
       count(*) FILTER (WHERE saved) saved
       FROM enrich2_people WHERE job_id = ${jobId}) p`);
   const counts = r?.c || {};
