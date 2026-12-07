@@ -4684,8 +4684,13 @@ function EnrichV2Section() {
               const steps = [
                 { key: "reuse", label: "Already in Radar", on: o.useRadarFirst !== false, value: `${fmt(n("from_radar_people"))} contacts`, p: phaseIdx > 0 || job.status === "done" ? 100 : 0,
                   sub: `${fmt(n("from_radar_companies"))} companies covered from Radar — no credits used` },
-                { key: "resolve", label: "Company LinkedIn", on: true, value: `${fmt(n("resolved"))} / ${fmt(n("companies"))}`, p: pct(n("companies") - n("pending_resolve"), n("companies")),
-                  sub: `${fmt(n("unresolved"))} not found · ${fmt(n("low"))} low-confidence skipped${(job.counts.methods as Record<string, number> | undefined)?.getleads ? ` · ${fmt((job.counts.methods as Record<string, number>).getleads)} via GetLeads` : ""}${(job.counts.methods as Record<string, number> | undefined)?.apify ? ` · ${fmt((job.counts.methods as Record<string, number>).apify)} via Apify` : ""}${(job.counts.methods as Record<string, number> | undefined)?.blitz_match ? ` · ${fmt((job.counts.methods as Record<string, number>).blitz_match)} via Blitz match` : ""}` },
+                { key: "resolve", label: "Company LinkedIn", on: true, value: `${fmt(n("resolved"))} / ${fmt(n("companies"))}`, p: pct(n("companies") - n("pending_resolve"), n("companies")), wrap: true,
+                  sub: (() => {
+                    const m = (job.counts.methods || {}) as Record<string, number>;
+                    const blitz = (m.blitz || 0) + (m.parent || 0) + (m.alt || 0) + (m.name || 0) + (m.blitz_match || 0);
+                    const parts: [string, number][] = [["from sheet", m.sheet || 0], ["from Radar", m.radar || 0], ["GetLeads", m.getleads || 0], ["Blitz", blitz], ["Apify", m.apify || 0]];
+                    return `${parts.filter(([, v]) => v > 0).map(([k, v]) => `${fmt(v)} ${k}`).join(" · ") || "none yet"} · ${fmt(n("unresolved"))} not found · ${fmt(n("low"))} low-confidence skipped`;
+                  })() },
                 { key: "search", label: "Blitz ICP search", on: true, value: `${fmt(n("kept"))} contacts`, p: pct(n("searched"), n("resolved")),
                   sub: `${fmt(n("searched"))}/${fmt(n("resolved"))} companies · P1 ${fmt(n("phase1"))} · P2 ${fmt(n("phase2"))} · ${fmt(n("dropped"))} filtered out` },
                 { key: "email", label: "Blitz emails", on: true, value: `${fmt(n("email_blitz"))} found`, p: pct(n("email_tried"), n("email_eligible_new")),
