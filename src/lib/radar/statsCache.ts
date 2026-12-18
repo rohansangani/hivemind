@@ -1,6 +1,7 @@
 import { radarSql } from "@/lib/radar/supabase";
 import { computeStats } from "@/lib/radar/overviewStats";
 import { segmentStats, type Segment } from "@/lib/radar/segmentStats";
+import { computeCustomers } from "@/lib/radar/customersData";
 
 /**
  * Dashboard numbers are precomputed into `radar_stats_cache` (docs/sql/2026-11-30_radar_stats_cache.sql) by the
@@ -10,6 +11,7 @@ import { segmentStats, type Segment } from "@/lib/radar/segmentStats";
 export interface CacheEntry<T = unknown> { data: T; updatedAt: number }
 
 export const OVERVIEW_KEY = "overview";
+export const CUSTOMERS_KEY = "customers";
 const SEGMENTS: Array<{ segment: Segment; sub: string }> = [
   { segment: "india", sub: "all" }, { segment: "india", sub: "D2C" }, { segment: "india", sub: "B2B" },
   { segment: "us", sub: "all" }, { segment: "eu", sub: "all" }, { segment: "crossborder", sub: "all" }, { segment: "global", sub: "all" },
@@ -37,6 +39,7 @@ export async function writeCache(key: string, data: unknown, computeMs: number) 
 
 async function compute(key: string): Promise<unknown> {
   if (key === OVERVIEW_KEY) return computeStats();
+  if (key === CUSTOMERS_KEY) return computeCustomers();
   const [, segment, sub] = key.split(":");
   return segmentStats(segment as Segment, sub);
 }
@@ -70,7 +73,7 @@ export async function cachedOrCompute<T>(key: string, opts: { force?: boolean; o
 /** Cron: recompute whatever is past its TTL, stalest first, while time remains. */
 export async function refreshDue(budgetMs: number, force = false) {
   const started = Date.now();
-  const targets = [{ key: OVERVIEW_KEY, ttl: OVERVIEW_TTL_MS }, ...SEGMENTS.map((s) => ({ key: segKey(s.segment, s.sub), ttl: SEGMENT_TTL_MS }))];
+  const targets = [{ key: OVERVIEW_KEY, ttl: OVERVIEW_TTL_MS }, { key: CUSTOMERS_KEY, ttl: OVERVIEW_TTL_MS }, ...SEGMENTS.map((s) => ({ key: segKey(s.segment, s.sub), ttl: SEGMENT_TTL_MS }))];
   const ages = await radarSql<{ key: string; age: number }>(`SELECT key, extract(epoch FROM now() - updated_at)::float8 * 1000 AS age FROM radar_stats_cache`).catch(() => []);
   const ageOf = new Map(ages.map((r) => [r.key, Number(r.age)]));
   const due = targets
