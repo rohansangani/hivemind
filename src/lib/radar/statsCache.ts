@@ -19,8 +19,8 @@ const SEGMENTS: Array<{ segment: Segment; sub: string }> = [
 ];
 export const segKey = (segment: Segment, sub: string) => `seg:${segment}:${segment === "india" && ["D2C", "B2B"].includes(sub) ? sub : "all"}`;
 /** How stale each may get before the cron recomputes it. */
-export const OVERVIEW_TTL_MS = 10 * 60_000;
-export const SEGMENT_TTL_MS = 45 * 60_000;
+export const OVERVIEW_TTL_MS = 30 * 60_000;
+export const SEGMENT_TTL_MS = 180 * 60_000;
 /** Older than this and a page open also triggers a background recompute (cron normally keeps it far fresher). */
 export const REQUEST_STALE_MS = 2 * 60 * 60_000;
 
