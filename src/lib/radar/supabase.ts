@@ -234,6 +234,12 @@ export function firmographicFilters(f: Record<string, unknown>): string {
     return sub ? `and(industry_category.eq.${pgQuote(cat)},industry_subcategory.eq.${pgQuote(sub)})` : `industry_category.eq.${pgQuote(cat)}`;
   });
   if (terms.length) q += `&or=(${terms.join(",")})`;
+  // Sub-industry: exact "Category › Sub" pairs only (category headers aren't selectable there) — AND'd with Industry.
+  const subTerms = multiValues(f.subIndustryGroup).map((g) => {
+    const [cat, sub] = g.split(INDUSTRY_SEP);
+    return sub ? `and(industry_category.eq.${pgQuote(cat)},industry_subcategory.eq.${pgQuote(sub)})` : "";
+  }).filter(Boolean);
+  if (subTerms.length) q += `&or=(${subTerms.join(",")})`;
   q += inFilter("employee_bucket", f.employeeBucket);
   q += inFilter("revenue_bucket", f.revenueBucket);
   q += inFilter("monthly_revenue_bucket", f.monthlyRevenueBucket);
