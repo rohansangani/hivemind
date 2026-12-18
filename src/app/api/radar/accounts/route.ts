@@ -13,7 +13,7 @@ import { logRadarActivity } from "@/lib/radar/activityLog";
  * acts on exactly the same set the user was looking at. */
 function buildAccountsFilter(body: Record<string, unknown>, canReview: boolean): string {
   const { vertical, industry, subIndustry, accountSize, employeeRange, revenueRange, country, search, includeIrrelevant, accountType, customer,
-    state, city, lifecycleStage, leadStatus, sdrOwner, source, hasLinkedin, hasDomain, hasApps } = body as Record<string, string | boolean | undefined>;
+    state, city, lifecycleStage, leadStatus, sdrOwner, source, hasLinkedin, hasDomain, hasApps, hasContacts } = body as Record<string, string | boolean | undefined>;
   let query = "";
   query += firmographicFilters(body);
   query += inFilter("state", state);
@@ -26,6 +26,10 @@ function buildAccountsFilter(body: Record<string, unknown>, canReview: boolean):
   else if (hasLinkedin === "false") query += `&linkedin_url=is.null`;
   if (hasDomain === "true") query += `&domain=not.is.null&domain=neq.`;
   else if (hasDomain === "false") query += `&domain=is.null`;
+  // account_contact_counts has one row per account with >=1 contact (kept by triggers on contacts), so "no contacts
+  // found" = no row. PostgREST needs the embed in `select=` for these (see the callers that add it).
+  if (hasContacts === "true") query += `&account_contact_counts=not.is.null`;
+  else if (hasContacts === "false") query += `&account_contact_counts=is.null`;
   if (hasApps === "true") query += `&installed_apps=not.is.null&installed_apps=neq.`;
   else if (hasApps === "false") query += `&installed_apps=is.null`;
   // Installed app: any of the picked apps (names are matched inside the stored comma-separated list).
@@ -127,7 +131,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { page = 0, limit = 50 } = body;
-    const query = `select=*&order=name.asc${buildAccountsFilter(body, access.isReviewer)}`;
+    const query = `select=*,account_contact_counts(contact_count)&order=name.asc${buildAccountsFilter(body, access.isReviewer)}`;
 
     const offset = page * limit;
     const { rows, total } = await selectFrom("accounts", query, { from: offset, to: offset + limit - 1 }, 0, true);

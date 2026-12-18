@@ -629,7 +629,9 @@ export async function fetchAllIds(table: string, filterQuery: string, max = 2000
   const ids: string[] = [];
   for (let page = 0; page < maxPages; page++) {
     const offset = page * pageSize;
-    const { rows } = await selectFrom(table, `select=id&${filterQuery}`, { from: offset, to: offset + pageSize - 1 });
+    // A "Has contacts" filter targets the embedded account_contact_counts, which PostgREST only allows when it is selected.
+    const sel = filterQuery.includes("account_contact_counts=") ? "id,account_contact_counts(contact_count)" : "id";
+    const { rows } = await selectFrom(table, `select=${sel}&${filterQuery}`, { from: offset, to: offset + pageSize - 1 });
     ids.push(...(rows as { id: string }[]).map((r) => r.id));
     if (rows.length < pageSize) break;
   }

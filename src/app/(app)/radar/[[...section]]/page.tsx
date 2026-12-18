@@ -1429,6 +1429,7 @@ const ACCOUNT_FILTER_GROUPS: FilterGroup[] = [
     { key: "hasDomain", label: "Has domain", kind: "yesno" },
     { key: "hasLinkedin", label: "Has LinkedIn", kind: "yesno" },
     { key: "hasApps", label: "Has installed apps", kind: "yesno" },
+    { key: "hasContacts", label: "Has contacts (No = none found)", kind: "yesno" },
   ] },
 ];
 
@@ -2181,6 +2182,7 @@ interface AccountRow {
   city?: string | null;
   installed_apps?: string | null;
   installed_apps_count?: number | null;
+  account_contact_counts?: { contact_count: number } | null;
   name: string | null;
   domain: string | null;
   hubspot_lifecycle_stage: string | null;
@@ -2415,7 +2417,7 @@ function prioritize<T>(cols: Column<T>[], first: string[]): Column<T>[] {
   const rank = (k: string) => { const i = first.indexOf(k); return i === -1 ? first.length : i; };
   return cols.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c.key) - rank(b.c.key) || a.i - b.i).map((x) => x.c);
 }
-const ACCOUNT_COL_ORDER = ["edit", "vertical", "company", "domain", "linkedin", "industry", "revenue", "employees", "country", "city"];
+const ACCOUNT_COL_ORDER = ["edit", "vertical", "company", "domain", "contacts", "linkedin", "industry", "revenue", "employees", "country", "city"];
 const CONTACT_COL_ORDER = ["edit", "vertical", "email", "first_name", "last_name", "company", "phone", "title", "status", "linkedin"];
 
 function fmtDateTimeIST(v: string | null): React.ReactNode {
@@ -2768,6 +2770,7 @@ function AccountsSection() {
     { key: "city", header: "City", render: (r) => <Cell value={r.city} /> },
     { key: "linkedin", header: "LinkedIn", render: (r) => r.linkedin_url ? <a href={linkedinHref(r.linkedin_url)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-[var(--hm-link)] whitespace-nowrap">{linkedinHref(r.linkedin_url)}</a> : <span className="text-[var(--hm-text-tertiary)]">—</span> },
     { key: "sdr", header: "SDR Owner", render: (r) => <Cell value={r.sdr_owner} /> },
+    { key: "contacts", header: "Contacts", className: "whitespace-nowrap tabular-nums", render: (r) => r.account_contact_counts ? <span>{r.account_contact_counts.contact_count}</span> : <span className="text-[11px] px-2 py-0.5 rounded-md font-medium bg-[var(--hm-bg-tertiary)] text-[var(--hm-text-tertiary)]">None found</span> },
     { key: "stores", header: "No. of Stores", className: "tabular-nums", render: (r) => <Cell value={r.no_of_stores} /> },
     { key: "platform", header: "Platform", render: (r) => <Cell value={r.platform} /> },
     { key: "installed_apps", header: "Installed Apps", render: (r) => r.installed_apps

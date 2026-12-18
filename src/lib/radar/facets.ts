@@ -64,6 +64,7 @@ async function computeFacets(table: "accounts" | "contacts", body: Body, include
   if (isAcc) {
     yn(body.hasDomain, ...has("domain"));
     yn(body.hasApps, ...has("installed_apps"));
+    yn(body.hasContacts, "EXISTS (SELECT 1 FROM account_contact_counts x WHERE x.account_id = id)", "NOT EXISTS (SELECT 1 FROM account_contact_counts x WHERE x.account_id = id)");
     const apps = multiValues(body.installedApp);
     if (apps.length) fixed.push(`(${apps.map((a) => `installed_apps ILIKE ${esc(`%${a}%`)}`).join(" OR ")})`);
     if (str(body.search)) fixed.push(`(${like("name", body.search)} OR ${like("domain", body.search)})`);

@@ -34,7 +34,7 @@ export function streamFilteredCsv(
     async pull(controller) {
       if (finished) return;
       try {
-        const q = `select=*&order=id.asc${filterQuery}&limit=${PAGE}${lastId ? `&id=gt.${lastId}` : ""}`;
+        const q = `select=*${filterQuery.includes("account_contact_counts=") ? ",account_contact_counts(contact_count)" : ""}&order=id.asc${filterQuery}&limit=${PAGE}${lastId ? `&id=gt.${lastId}` : ""}`;
         let rows: Record<string, unknown>[] | null = null;
         let lastErr: unknown;
         for (let attempt = 0; attempt < 3 && !rows; attempt++) {
@@ -50,7 +50,7 @@ export function streamFilteredCsv(
         if (!rows) throw lastErr;
         let chunk = "";
         if (!cols && rows.length) {
-          const omit = new Set(shape.omit || []);
+          const omit = new Set([...(shape.omit || []), "account_contact_counts"]); // embed added only to apply the "Has contacts" filter
           cols = Object.keys(rows[0]).filter((c) => !omit.has(c));
           chunk += cols.map((c) => shape.rename?.[c] || c).join(",") + "\n";
         }
@@ -144,10 +144,10 @@ export function streamAccountsWithContactsCsv(
           const probe = await fetchRows("contacts?select=*&limit=1");
           conCols = probe.length ? Object.keys(probe[0]) : ["id"];
         }
-        const accRows = await fetchRows(`accounts?select=*&order=id.asc${filters[fi]}&limit=${PAGE}${lastId ? `&id=gt.${lastId}` : ""}`);
+        const accRows = await fetchRows(`accounts?select=*${filters[fi].includes("account_contact_counts=") ? ",account_contact_counts(contact_count)" : ""}&order=id.asc${filters[fi]}&limit=${PAGE}${lastId ? `&id=gt.${lastId}` : ""}`);
         let chunk = "";
         if (!accCols && accRows.length) {
-          accCols = Object.keys(accRows[0]);
+          accCols = Object.keys(accRows[0]).filter((c) => c !== "account_contact_counts");
           chunk += [...accCols, ...conCols.map((c) => `contact_${c}`)].join(",") + "\n";
         }
         if (accRows.length) {
