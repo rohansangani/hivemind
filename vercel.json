@@ -34,7 +34,7 @@
     },
     {
       "path": "/api/radar/hubspot-match",
-      "schedule": "6-59/15 * * * *"
+      "schedule": "30 20 * * *"
     },
     {
       "path": "/api/radar/enrich2",
