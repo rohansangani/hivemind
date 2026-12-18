@@ -164,11 +164,13 @@ export async function selectFrom(
   attempt = 0,
   /** Use the service key: no 3-second anon statement timeout, which exact counts over 300k+ accounts can exceed. Callers are already access-checked. */
   useService = false,
+  /** "estimated" = the planner's row estimate (instant) instead of counting every row — for unfiltered browses of the 1.18M-row tables. */
+  countMode: "exact" | "estimated" = "exact",
 ): Promise<{ rows: unknown[]; total: number }> {
   if (!RADAR_SUPABASE_URL || !RADAR_SUPABASE_ANON_KEY) {
     throw new Error("Radar Supabase env vars are not configured");
   }
-  const extra: Record<string, string> = { Prefer: "count=exact" };
+  const extra: Record<string, string> = { Prefer: `count=${countMode}` };
   if (range) extra.Range = `${range.from}-${range.to}`;
   const r = await fetch(`${RADAR_SUPABASE_URL}/rest/v1/${table}?${query}`, { headers: useService && RADAR_SUPABASE_SERVICE_KEY ? serviceHeaders(extra) : anonHeaders(extra) });
   if (!r.ok) {
@@ -183,7 +185,7 @@ export async function selectFrom(
     // request problem (bad filter, bad table) and retrying it would just fail identically.
     if (r.status >= 500 && attempt < 2) {
       await new Promise((res) => setTimeout(res, 500 + Math.random() * 500));
-      return selectFrom(table, query, range, attempt + 1, useService);
+      return selectFrom(table, query, range, attempt + 1, useService, countMode);
     }
     throw new Error(`Radar Supabase select failed (${r.status}) for ${table}`);
   }

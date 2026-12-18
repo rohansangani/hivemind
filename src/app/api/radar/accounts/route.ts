@@ -134,7 +134,10 @@ export async function POST(req: NextRequest) {
     const query = `select=*,account_contact_counts(contact_count)&order=name.asc${buildAccountsFilter(body, access.isReviewer)}`;
 
     const offset = page * limit;
-    const { rows, total } = await selectFrom("accounts", query, { from: offset, to: offset + limit - 1 }, 0, true);
+    // Nothing but the default "not irrelevant" filter = browsing everything: counting 1.18M rows exactly takes tens of seconds
+    // (and times out when the database is busy), so use the planner's estimate there. Any real filter keeps the exact count.
+    const unfiltered = buildAccountsFilter(body, access.isReviewer) === "&marked_irrelevant=eq.false";
+    const { rows, total } = await selectFrom("accounts", query, { from: offset, to: offset + limit - 1 }, 0, true, unfiltered ? "estimated" : "exact");
     return NextResponse.json({ data: rows, total });
   } catch (err) {
     console.error("Radar accounts error:", err);
