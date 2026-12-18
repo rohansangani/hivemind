@@ -543,7 +543,7 @@ function CustomersSection() {
           <h2 className="text-[14px] font-semibold text-[var(--hm-text)]">Customers</h2>
           <p className="text-[12.5px] text-[var(--hm-text-tertiary)] mt-0.5">
             {summary ? `${summary.parents.toLocaleString()} parent customers · ${summary.brands.toLocaleString()} brands from the Nov 2026 customer list. ` : ""}
-            Any account HubSpot moves to lifecycle stage Customer appears here automatically with the date it became one.
+            A customer is an account on the customer list, or with HubSpot lifecycle stage Customer, or lead status Deal won. New ones appear here automatically with the date they became one.
           </p>
         </div>
         <a href={`/api/radar/customers?view=${view}&q=${encodeURIComponent(query)}&format=csv`} className="text-[12.5px] px-3 py-1.5 rounded-lg border border-[var(--hm-border)] text-[var(--hm-text-secondary)] hover:bg-[var(--hm-surface-hover)] whitespace-nowrap">Export CSV</a>

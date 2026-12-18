@@ -64,8 +64,13 @@ async function runMatch() {
   // domain / website). Whichever has the more advanced stage wins (see STAGE_PRIORITY); on a tie the lead status is
   // taken from whichever has one.
   const domainMap = new Map<string, { stage: string | null; status: string | null }>();
+  // A domain also counts as a customer when ANY HubSpot contact/company there has lead status "Deal won" — tracked
+  // separately because the stage/status pair above only keeps the most advanced record's status.
+  const wonDomains = new Set<string>();
+  const isWon = (status: string | null) => /^deal\s*won$/i.test((status || "").trim());
   const consider = (domain: string | null, stage: string | null, status: string | null) => {
     if (!domain) return;
+    if (isWon(status)) wonDomains.add(domain);
     const existing = domainMap.get(domain);
     if (!existing || stageRank(stage) > stageRank(existing.stage)) domainMap.set(domain, { stage, status });
     else if (stageRank(stage) === stageRank(existing.stage) && !existing.status && status) existing.status = status;
@@ -80,13 +85,14 @@ async function runMatch() {
   // every tick, bumping updated_at on all of them. Now only rows whose value actually changed are
   // written, nothing is ever blank in between, and no Radar rows are pulled into this function.
   await radarSql(`CREATE TABLE IF NOT EXISTS hubspot_domain_stage (run_id text NOT NULL, domain text NOT NULL, stage text, status text, PRIMARY KEY (run_id, domain))`);
+  await radarSql(`ALTER TABLE hubspot_domain_stage ADD COLUMN IF NOT EXISTS won boolean NOT NULL DEFAULT false`);
   const runId = `r${Date.now()}`;
   const rows = [...domainMap.entries()];
   await mapWithConcurrency(chunks(rows, CHUNK), 4, async (batch) => {
     const values = batch
-      .map(([d, m]) => `('${runId}', '${esc(d)}', ${m.stage ? `'${esc(m.stage)}'` : "NULL"}, ${m.status ? `'${esc(m.status)}'` : "NULL"})`)
+      .map(([d, m]) => `('${runId}', '${esc(d)}', ${m.stage ? `'${esc(m.stage)}'` : "NULL"}, ${m.status ? `'${esc(m.status)}'` : "NULL"}, ${wonDomains.has(d) ? "true" : "false"})`)
       .join(",");
-    await radarSql(`INSERT INTO hubspot_domain_stage (run_id, domain, stage, status) VALUES ${values} ON CONFLICT DO NOTHING`);
+    await radarSql(`INSERT INTO hubspot_domain_stage (run_id, domain, stage, status, won) VALUES ${values} ON CONFLICT DO NOTHING`);
     return batch.length;
   });
 
@@ -97,11 +103,11 @@ async function runMatch() {
 
     WITH u AS (
       UPDATE contacts c SET hubspot_lifecycle_stage = d.stage, hubspot_lead_status = d.status, hubspot_matched_at = now(),
-        customer = c.customer OR COALESCE(d.stage ILIKE 'customer', false)
+        customer = c.customer OR COALESCE(d.stage ILIKE 'customer', false) OR d.won
       FROM hubspot_domain_stage d
       WHERE d.domain = c.match_domain
         AND (c.hubspot_lifecycle_stage IS DISTINCT FROM d.stage OR c.hubspot_lead_status IS DISTINCT FROM d.status
-             OR (d.stage ILIKE 'customer' AND c.customer IS NOT TRUE))
+             OR ((d.stage ILIKE 'customer' OR d.won) AND c.customer IS NOT TRUE))
       RETURNING 1)
     INSERT INTO _hs_res SELECT 'contacts_changed', count(*) FROM u;
 
@@ -114,16 +120,24 @@ async function runMatch() {
 
     WITH u AS (
       UPDATE accounts a SET hubspot_lifecycle_stage = d.stage, hubspot_lead_status = d.status, hubspot_matched_at = now(),
-        customer = a.customer OR COALESCE(d.stage ILIKE 'customer', false),
+        customer = a.customer OR COALESCE(d.stage ILIKE 'customer', false) OR d.won,
         -- first time HubSpot makes it a customer: stamp when + where from, so the Customers tab can show "new customers"
-        customer_since = CASE WHEN a.customer IS NOT TRUE AND COALESCE(d.stage ILIKE 'customer', false) THEN now() ELSE a.customer_since END,
-        customer_source = CASE WHEN a.customer IS NOT TRUE AND COALESCE(d.stage ILIKE 'customer', false) THEN 'HubSpot' ELSE a.customer_source END
+        customer_since = CASE WHEN a.customer IS NOT TRUE AND (COALESCE(d.stage ILIKE 'customer', false) OR d.won) THEN now() ELSE a.customer_since END,
+        customer_source = CASE WHEN a.customer IS NOT TRUE AND (COALESCE(d.stage ILIKE 'customer', false) OR d.won) THEN 'HubSpot' ELSE a.customer_source END
       FROM hubspot_domain_stage d
       WHERE d.domain = radar_norm_domain(a.domain)
         AND (a.hubspot_lifecycle_stage IS DISTINCT FROM d.stage OR a.hubspot_lead_status IS DISTINCT FROM d.status
-             OR (d.stage ILIKE 'customer' AND a.customer IS NOT TRUE))
+             OR ((d.stage ILIKE 'customer' OR d.won) AND a.customer IS NOT TRUE))
       RETURNING 1)
     INSERT INTO _hs_res SELECT 'accounts_changed', count(*) FROM u;
+
+    -- customer = on the ClickPost customer list (radar_customer_map) OR HubSpot lifecycle stage Customer OR lead status Deal won.
+    -- Anything flagged that meets none of those is switched off. Guarded: only when this run staged a real HubSpot snapshot.
+    UPDATE accounts a SET customer = false, customer_since = NULL, customer_source = NULL
+    WHERE a.customer
+      AND (SELECT count(*) FROM hubspot_domain_stage WHERE run_id = '${runId}') > 1000
+      AND NOT EXISTS (SELECT 1 FROM radar_customer_map m WHERE m.account_id = a.id OR m.parent_account_id = a.id)
+      AND NOT EXISTS (SELECT 1 FROM hubspot_domain_stage d WHERE d.domain = radar_norm_domain(a.domain) AND (d.stage ILIKE 'customer' OR d.won));
 
     WITH u AS (
       UPDATE accounts a SET hubspot_lifecycle_stage = NULL, hubspot_lead_status = NULL, hubspot_matched_at = NULL
