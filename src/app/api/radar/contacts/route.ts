@@ -133,8 +133,9 @@ export async function POST(req: NextRequest) {
     const query = `select=*&order=name_rank.asc,first_name.asc.nullslast,id.asc${buildContactsFilter(body, access.isReviewer)}`;
 
     const offset = page * limit;
-    const { rows, total } = await selectFrom("contacts_view", query, { from: offset, to: offset + limit - 1 }, 0, true);
-    return NextResponse.json({ data: rows, total });
+    // Same counting as Accounts: exact up to 1,000 matches, the planner's estimate above that ("≈" in the UI).
+    const { rows, total } = await selectFrom("contacts_view", query, { from: offset, to: offset + limit - 1 }, 0, true, "estimated");
+    return NextResponse.json({ data: rows, total, totalApprox: total > 1000 });
   } catch (err) {
     console.error("Radar contacts error:", err);
     return NextResponse.json({ error: "Failed to load contacts" }, { status: 502 });

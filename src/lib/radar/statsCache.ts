@@ -2,6 +2,7 @@ import { radarSql } from "@/lib/radar/supabase";
 import { computeStats } from "@/lib/radar/overviewStats";
 import { segmentStats, type Segment } from "@/lib/radar/segmentStats";
 import { computeCustomers } from "@/lib/radar/customersData";
+import { computeOptions, liveLists } from "@/lib/radar/optionsData";
 
 /**
  * Dashboard numbers are precomputed into `radar_stats_cache` (docs/sql/2026-11-30_radar_stats_cache.sql) by the
@@ -12,6 +13,11 @@ export interface CacheEntry<T = unknown> { data: T; updatedAt: number }
 
 export const OVERVIEW_KEY = "overview";
 export const CUSTOMERS_KEY = "customers";
+/** Filter-dropdown options (api/radar/options): the full set and the quick source/vertical lists. */
+export const OPTIONS_KEY = "options:full";
+export const OPTIONS_LIVE_KEY = "options:live";
+/** Stored row-churn signature (pg_stat inserts+deletes on accounts+contacts) the options were last built at. */
+const OPTIONS_SIG_KEY = "options:sig";
 const SEGMENTS: Array<{ segment: Segment; sub: string }> = [
   { segment: "india", sub: "all" }, { segment: "india", sub: "D2C" }, { segment: "india", sub: "B2B" },
   { segment: "us", sub: "all" }, { segment: "eu", sub: "all" }, { segment: "crossborder", sub: "all" }, { segment: "global", sub: "all" },
@@ -23,6 +29,10 @@ export const OVERVIEW_TTL_MS = 24 * 60 * 60_000;
 export const SEGMENT_TTL_MS = 24 * 60 * 60_000;
 /** Older than this and a page open also triggers a background recompute (cron normally keeps it far fresher). */
 export const REQUEST_STALE_MS = 26 * 60 * 60_000;
+/** Options: rebuilt daily, or sooner once ≥ OPTIONS_CHURN rows were inserted/deleted (an import or enrich run) — at most hourly. */
+const OPTIONS_TTL_MS = 24 * 60 * 60_000;
+const OPTIONS_MIN_GAP_MS = 60 * 60_000;
+const OPTIONS_CHURN = 1000;
 
 const q = (s: string) => s.replace(/'/g, "''");
 
@@ -40,6 +50,8 @@ export async function writeCache(key: string, data: unknown, computeMs: number) 
 async function compute(key: string): Promise<unknown> {
   if (key === OVERVIEW_KEY) return computeStats();
   if (key === CUSTOMERS_KEY) return computeCustomers();
+  if (key === OPTIONS_KEY) return computeOptions();
+  if (key === OPTIONS_LIVE_KEY) return liveLists();
   const [, segment, sub] = key.split(":");
   return segmentStats(segment as Segment, sub);
 }
@@ -76,10 +88,18 @@ export async function refreshDue(budgetMs: number, force = false) {
   const targets = [{ key: OVERVIEW_KEY, ttl: OVERVIEW_TTL_MS }, { key: CUSTOMERS_KEY, ttl: OVERVIEW_TTL_MS }, ...SEGMENTS.map((s) => ({ key: segKey(s.segment, s.sub), ttl: SEGMENT_TTL_MS }))];
   const ages = await radarSql<{ key: string; age: number }>(`SELECT key, extract(epoch FROM now() - updated_at)::float8 * 1000 AS age FROM radar_stats_cache`).catch(() => []);
   const ageOf = new Map(ages.map((r) => [r.key, Number(r.age)]));
+  // Options: daily, or early (≥1 h apart) when rows were added/removed since they were built. pg_stat counters cost nothing to read.
+  const churnSig = await radarSql<{ n: number }>(`SELECT COALESCE(sum(n_tup_ins + n_tup_del), 0)::float8 AS n FROM pg_stat_user_tables WHERE relname IN ('accounts', 'contacts')`).then((r) => Number(r[0]?.n ?? 0)).catch(() => null);
+  const lastSig = await readCache<{ n: number }>(OPTIONS_SIG_KEY).then((h) => (h ? Number(h.data.n) : null)).catch(() => null);
+  const optAge = Math.max(ageOf.get(OPTIONS_KEY) ?? Infinity, ageOf.get(OPTIONS_LIVE_KEY) ?? Infinity);
+  const churned = churnSig != null && (lastSig == null || churnSig < lastSig || churnSig - lastSig >= OPTIONS_CHURN);
+  const optionsDue = force || optAge >= OPTIONS_TTL_MS || (churned && optAge >= OPTIONS_MIN_GAP_MS);
   const due = targets
     .map((t) => ({ ...t, age: ageOf.get(t.key) ?? Infinity }))
     .filter((t) => force || t.age >= t.ttl)
     .sort((a, b) => b.age - a.age);
+  // Options go first: opening Filters depends on them, and they're cheaper than the segment views.
+  if (optionsDue) due.unshift({ key: OPTIONS_LIVE_KEY, ttl: OPTIONS_TTL_MS, age: optAge }, { key: OPTIONS_KEY, ttl: OPTIONS_TTL_MS, age: optAge });
   const done: Array<{ key: string; ms: number; error?: string }> = [];
   for (const t of due) {
     // Slow views (StoreLeads India ~1-2 min) need real headroom; don't start one we can't finish.
@@ -88,5 +108,6 @@ export async function refreshDue(budgetMs: number, force = false) {
     try { await refreshKey(t.key); done.push({ key: t.key, ms: Date.now() - t0 }); }
     catch (e) { done.push({ key: t.key, ms: Date.now() - t0, error: String((e as Error)?.message || e).slice(0, 160) }); }
   }
+  if (optionsDue && churnSig != null && done.some((d) => d.key === OPTIONS_KEY && !d.error)) await writeCache(OPTIONS_SIG_KEY, { n: churnSig }, 0).catch(() => {});
   return { due: due.length, done };
 }

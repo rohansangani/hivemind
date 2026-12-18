@@ -1669,6 +1669,8 @@ function DataTable<T extends { id: string }>({
     clearSelection: () => void;
     allFiltered: boolean;
     totalMatching: number;
+    /** totalMatching formatted for display — "≈123,456" when it's the planner's estimate. */
+    totalLabel: string;
     /** The exact body the list fetch itself used (search + filters + extraBody), useful for
      * an action endpoint that accepts the same filter shape to act on the whole matching set. */
     queryBody: Record<string, unknown>;
@@ -1688,6 +1690,9 @@ function DataTable<T extends { id: string }>({
 }) {
   const [rows, setRows] = useState<T[]>([]);
   const [total, setTotal] = useState(0);
+  // Above 1,000 matches the server sends the planner's estimate, not an exact count (api/radar/accounts|contacts): show "≈".
+  const [totalApprox, setTotalApprox] = useState(false);
+  const totalLabel = `${totalApprox ? "≈" : ""}${fmt(total)}`;
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<Record<string, string>>({});
@@ -1839,8 +1844,8 @@ function DataTable<T extends { id: string }>({
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Request failed");
         return r.json();
       })
-      .then((d: { data: T[]; total: number }) => {
-        if (!cancelled) { setRows(d.data || []); setTotal(d.total || 0); setSelected(new Set()); setAllFiltered(false); }
+      .then((d: { data: T[]; total: number; totalApprox?: boolean }) => {
+        if (!cancelled) { setRows(d.data || []); setTotal(d.total || 0); setTotalApprox(!!d.totalApprox); setSelected(new Set()); setAllFiltered(false); }
       })
       .catch((e) => { if (!cancelled) setError(e.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -1930,7 +1935,7 @@ function DataTable<T extends { id: string }>({
             )}
             <span className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[var(--hm-bg-secondary)] border border-[var(--hm-border)] text-[12px] text-[var(--hm-text-secondary)] tabular-nums whitespace-nowrap">
               <span className={`radar-dot ${loading ? "radar-live-dot text-[var(--hm-text-tertiary)]" : "text-[var(--tag-green-fg)]"}`} />
-              {loading ? "Loading…" : <><b className="font-semibold text-[var(--hm-text)]">{fmt(total)}</b> results</>}
+              {loading ? "Loading…" : <><b className="font-semibold text-[var(--hm-text)]">{totalLabel}</b> results</>}
             </span>
           </div>
         </div>
@@ -2038,7 +2043,7 @@ function DataTable<T extends { id: string }>({
               <span className="w-5 h-5 rounded-full bg-[var(--hm-bg)] text-[var(--hm-primary)] flex items-center justify-center">
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
               </span>
-              {allFiltered ? `All ${fmt(total)} matching selected` : `${selected.size} selected`}
+              {allFiltered ? `All ${totalLabel} matching selected` : `${selected.size} selected`}
             </span>
             <span className="w-px h-5 bg-[var(--hm-border)] mx-0.5" />
             {bulkActions({
@@ -2046,6 +2051,7 @@ function DataTable<T extends { id: string }>({
               clearSelection,
               allFiltered,
               totalMatching: total,
+              totalLabel,
               queryBody: { search: term, ...filters, ...extraBody },
             })}
             <button onClick={clearSelection} className="radar-btn-ghost ml-auto">
@@ -2059,7 +2065,7 @@ function DataTable<T extends { id: string }>({
               onClick={() => setAllFiltered(true)}
               className="text-[12px] text-[var(--hm-link)] hover:underline text-left w-fit"
             >
-              Select all {fmt(total)} matching your filters
+              Select all {totalLabel} matching your filters
             </button>
           )}
         </div>
@@ -2704,8 +2710,8 @@ function AccountsSection() {
   const [exportingAll, setExportingAll] = useState<number | null>(null);
   // Add each account's contacts to the export (one row per contact, account columns repeated).
   const [includeContacts, setIncludeContacts] = useState(true);
-  const exportAllMatching = async (queryBody: Record<string, unknown>, total: number) => {
-    if (total > 50000 && !confirm(`Export all ${total.toLocaleString()} accounts with every column${includeContacts ? " and their contacts" : ""}? This can take a few minutes.`)) return;
+  const exportAllMatching = async (queryBody: Record<string, unknown>, total: number, label = total.toLocaleString()) => {
+    if (total > 50000 && !confirm(`Export all ${label} accounts with every column${includeContacts ? " and their contacts" : ""}? This can take a few minutes.`)) return;
     setExportingAll(0);
     try {
       await streamDownloadCsv("/api/radar/accounts", { ...queryBody, action: "export_csv", includeContacts }, `radar_accounts_all_${today()}.csv`, setExportingAll);
@@ -2802,20 +2808,20 @@ function AccountsSection() {
         onRowClick={setOpenAccount}
         refreshToken={refreshToken}
         extraBody={{ includeIrrelevant: showIrrelevant }}
-        bulkActions={({ selected, clearSelection, allFiltered, totalMatching, queryBody }) => {
+        bulkActions={({ selected, clearSelection, allFiltered, totalMatching, totalLabel, queryBody }) => {
           const sel: IrrelevantSelector = allFiltered ? { allMatching: true, ...queryBody } : { ids: selected.map((r) => r.id) };
           const count = allFiltered ? totalMatching : selected.length;
           return (
             <>
               {allFiltered ? (
                 <button
-                  onClick={() => exportAllMatching(queryBody, totalMatching)}
+                  onClick={() => exportAllMatching(queryBody, totalMatching, totalLabel)}
                   disabled={exportingAll !== null}
                   className="hm-btn hm-btn-primary"
                   style={{ height: 28, padding: "0 10px", fontSize: 11.5 }}
                   title="Every column of every matching row"
                 >
-                  {exportingAll !== null ? <><span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />{includeContacts ? `Exporting ${fmt(totalMatching)} accounts + contacts… ${fmt(exportingAll)} rows` : `Exporting… ${fmt(exportingAll)} / ${fmt(totalMatching)}`}</> : `Export all ${fmt(totalMatching)} (CSV)`}
+                  {exportingAll !== null ? <><span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />{includeContacts ? `Exporting ${totalLabel} accounts + contacts… ${fmt(exportingAll)} rows` : `Exporting… ${fmt(exportingAll)} / ${totalLabel}`}</> : `Export all ${totalLabel} (CSV)`}
                 </button>
               ) : (
                 <button
@@ -3166,8 +3172,8 @@ function ContactsSection() {
   const { markIrrelevant, unmark, deleteForever, progressUi } = useIrrelevantActions("contacts", () => setRefreshToken((t) => t + 1));
   // "All N matching selected" → stream every column of every matching row from the server.
   const [exportingAll, setExportingAll] = useState<number | null>(null);
-  const exportAllMatching = async (queryBody: Record<string, unknown>, total: number) => {
-    if (total > 50000 && !confirm(`Export all ${total.toLocaleString()} contacts with every column? This can take a few minutes.`)) return;
+  const exportAllMatching = async (queryBody: Record<string, unknown>, total: number, label = total.toLocaleString()) => {
+    if (total > 50000 && !confirm(`Export all ${label} contacts with every column? This can take a few minutes.`)) return;
     setExportingAll(0);
     try {
       await streamDownloadCsv("/api/radar/contacts", { ...queryBody, action: "export_csv" }, `radar_contacts_all_${today()}.csv`, setExportingAll);
@@ -3268,20 +3274,20 @@ function ContactsSection() {
         onRowClick={setOpenContact}
         refreshToken={refreshToken}
         extraBody={{ includeIrrelevant: showIrrelevant }}
-        bulkActions={({ selected, clearSelection, allFiltered, totalMatching, queryBody }) => {
+        bulkActions={({ selected, clearSelection, allFiltered, totalMatching, totalLabel, queryBody }) => {
           const sel: IrrelevantSelector = allFiltered ? { allMatching: true, ...queryBody } : { ids: selected.map((r) => r.id) };
           const count = allFiltered ? totalMatching : selected.length;
           return (
             <>
               {allFiltered ? (
                 <button
-                  onClick={() => exportAllMatching(queryBody, totalMatching)}
+                  onClick={() => exportAllMatching(queryBody, totalMatching, totalLabel)}
                   disabled={exportingAll !== null}
                   className="hm-btn hm-btn-primary"
                   style={{ height: 28, padding: "0 10px", fontSize: 11.5 }}
                   title="Every column of every matching row"
                 >
-                  {exportingAll !== null ? <><span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />Exporting… {fmt(exportingAll)} / {fmt(totalMatching)}</> : `Export all ${fmt(totalMatching)} (CSV)`}
+                  {exportingAll !== null ? <><span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />Exporting… {fmt(exportingAll)} / {totalLabel}</> : `Export all ${totalLabel} (CSV)`}
                 </button>
               ) : (
                 <button

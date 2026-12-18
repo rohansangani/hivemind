@@ -164,7 +164,8 @@ export async function selectFrom(
   attempt = 0,
   /** Use the service key: no 3-second anon statement timeout, which exact counts over 300k+ accounts can exceed. Callers are already access-checked. */
   useService = false,
-  /** "estimated" = the planner's row estimate (instant) instead of counting every row — for unfiltered browses of the 1.18M-row tables. */
+  /** "estimated" = the planner's row estimate (instant) instead of counting every row — for unfiltered browses of the 1.18M-row tables.
+   *  For a filter, PostgREST counts exactly up to max-rows (1000) and uses the planner's estimate above that. */
   countMode: "exact" | "estimated" = "exact",
 ): Promise<{ rows: unknown[]; total: number }> {
   if (!RADAR_SUPABASE_URL || !RADAR_SUPABASE_ANON_KEY) {
@@ -183,7 +184,8 @@ export async function selectFrom(
     // exports) — retry once with backoff instead of failing every caller (e.g. Validate's
     // load_contacts, which had no retry of its own) on what's often a one-off blip. A 4xx is a real
     // request problem (bad filter, bad table) and retrying it would just fail identically.
-    if (r.status >= 500 && attempt < 2) {
+    // …but never a statement timeout (57014): the same query would just burn the same disk IO again, two more times.
+    if (r.status >= 500 && attempt < 2 && !/57014|statement timeout/i.test(bodyText)) {
       await new Promise((res) => setTimeout(res, 500 + Math.random() * 500));
       return selectFrom(table, query, range, attempt + 1, useService, countMode);
     }
@@ -191,8 +193,8 @@ export async function selectFrom(
   }
   const rows = (await r.json()) as unknown[];
   const cr = r.headers.get("content-range") || "";
-  const total = parseInt(cr.split("/")[1] || String(rows.length), 10);
-  return { rows, total };
+  const total = parseInt(cr.split("/")[1] || "", 10);
+  return { rows, total: Number.isFinite(total) ? total : rows.length };
 }
 
 const RADAR_SUPABASE_REF = process.env.RADAR_SUPABASE_PROJECT_REF;

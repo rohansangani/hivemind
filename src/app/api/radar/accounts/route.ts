@@ -136,9 +136,11 @@ export async function POST(req: NextRequest) {
     const offset = page * limit;
     // Nothing but the default "not irrelevant" filter = browsing everything: counting 1.18M rows exactly takes tens of seconds
     // (and times out when the database is busy), so use the planner's estimate there. Any real filter keeps the exact count.
-    const unfiltered = buildAccountsFilter(body, access.isReviewer) === "&marked_irrelevant=eq.false";
-    const { rows, total } = await selectFrom("accounts", query, { from: offset, to: offset + limit - 1 }, 0, true, unfiltered ? "estimated" : "exact");
-    return NextResponse.json({ data: rows, total });
+    // Counting every match exactly was the slow part (India alone: 30 s+ timeout) and most of the disk IO. PostgREST's
+    // "estimated" count is exact up to 1,000 matches and the planner's estimate above that (shown as "≈" in the UI).
+    const filter = buildAccountsFilter(body, access.isReviewer);
+    const { rows, total } = await selectFrom("accounts", query, { from: offset, to: offset + limit - 1 }, 0, true, "estimated");
+    return NextResponse.json({ data: rows, total, totalApprox: total > 1000 || filter === "&marked_irrelevant=eq.false" });
   } catch (err) {
     console.error("Radar accounts error:", err);
     return NextResponse.json({ error: "Failed to load accounts" }, { status: 502 });

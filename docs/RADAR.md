@@ -140,3 +140,13 @@ Radar → Database → **Customers**: ClickPost customers as parent → brands, 
 - Table `account_contact_counts(account_id pk, contact_count)` — one row per account with ≥1 non-irrelevant contact. "No contacts found" = no row. Kept live by AFTER INSERT/DELETE/UPDATE(account_id, marked_irrelevant) triggers on `contacts` (docs/sql/2026-12-18_account_contact_counts.sql). FK to accounts is NOT VALID (only so PostgREST can embed it).
 - Accounts filter Data quality → "Has contacts (No = none found)" → `account_contact_counts=is.null|not.is.null`; the list/CSV/bulk-select queries add the embed `account_contact_counts(contact_count)` to `select=` (PostgREST requires it for the filter). The Accounts table has a "Contacts" column (count, or "None found").
 - Unfiltered "Has contacts = Yes" over all 1.18M accounts can hit the statement timeout (random-IO join); with any other filter it is fast.
+
+## Supabase Disk IO budget (2026-12-19)
+
+Supabase warned the project was running out of Disk IO budget. Causes and fixes:
+
+- `hubspot_domain_stage` grew to 46M rows / 6.4 GB: the old-run `DELETE` ran inside the match transaction, so every timeout rolled it back. Now a separate statement before the transaction; table truncated (DB 11 GB → 4.6 GB).
+- Cron cadence: HubSpot match once a day (20:30 UTC); stats cache (overview, customers, segments) TTL 24 h, page-open recompute only after 26 h.
+- Filter options (`/api/radar/options`) are precomputed into `radar_stats_cache` (`options:full`, `options:live`) by the stats-refresh cron: daily, or ≥1 h after ≥1,000 rows were inserted/deleted (pg_stat churn signature in `options:sig`). Built in `lib/radar/optionsData.ts` with GROUPING SETS: 3 + 4 scans instead of ~27, and no longer per page load.
+- Accounts/Contacts list totals: PostgREST `count=estimated` (exact ≤1,000, planner estimate above, shown as "≈"). Exact counts over large filters timed out (India: 30 s+).
+- `selectFrom` no longer retries statement timeouts (57014) — each retry re-ran the same heavy scan.
