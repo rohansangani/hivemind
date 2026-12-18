@@ -1406,8 +1406,7 @@ const SEGMENT_FIELDS = (sources: (o: RadarOptions | null) => string[], sourceCou
 ];
 // Clean, categorised firmographics (generated columns — raw values stay untouched in the DB).
 const FIRMO_FIELDS: FilterField[] = [
-  // Industry = the top-level categories only; Sub-industry (next) lists the subcategories under them.
-  { key: "industryGroup", label: "Industry", kind: "select", options: (o) => (o?.industryGroups || []).filter((g) => !g.includes(INDUSTRY_SEP)), counts: (o) => o?.industryGroupCounts },
+  { key: "industryGroup", label: "Industry", kind: "select", grouped: true, options: (o) => o?.industryGroups || [], counts: (o) => o?.industryGroupCounts },
   { key: "subIndustryGroup", label: "Sub-industry", kind: "select", grouped: true, subOnly: true, options: (o) => o?.industryGroups || [], counts: (o) => o?.industryGroupCounts },
   { key: "employeeBucket", label: "Employees", kind: "select", options: (o) => o?.employeeBuckets || [], counts: (o) => o?.employeeBucketCounts },
   { key: "revenueBucket", label: "Annual revenue (USD)", kind: "select", options: (o) => o?.revenueBuckets || [], counts: (o) => o?.revenueBucketCounts },
@@ -1897,13 +1896,6 @@ function DataTable<T extends { id: string }>({
       .catch(() => {})
       .finally(() => { inflight.current.delete(key + sig); });
   };
-  // Sub-industry only lists the subcategories of the Industry values already picked (all of them when none is).
-  const optionsFor = (f: FilterField): string[] => {
-    const opts = f.options?.(options) || [];
-    if (f.key !== "subIndustryGroup") return opts;
-    const cats = new Set(splitMulti(filters.industryGroup || "").map((g) => g.split(INDUSTRY_SEP)[0]));
-    return cats.size ? opts.filter((o) => cats.has(o.split(INDUSTRY_SEP)[0])) : opts;
-  };
   const countsReady = (f: FilterField) => !hasFilters || facetData[f.key]?.sig === sigFor(f.key);
   const countsFor = (f: FilterField, opts: string[]): Record<string, number> | undefined => {
     if (!hasFilters) return f.counts?.(options);
@@ -2043,7 +2035,7 @@ function DataTable<T extends { id: string }>({
                   <div key={f.key}>
                     <p className="text-[11.5px] text-[var(--hm-text-tertiary)] mb-1">{f.label}</p>
                     {f.kind === "select" ? (
-                      <SearchSelect multi label={f.label} value={filters[f.key] || ""} onChange={(v) => setFilter(f.key, v)} options={optionsFor(f)} labels={f.labels} numeric={f.numeric} counts={countsFor(f, optionsFor(f))} countsLoading={!countsReady(f)} onNeedCounts={() => ensureFacet(f.key)} countsSig={sigFor(f.key)} grouped={f.grouped} subOnly={f.subOnly} />
+                      <SearchSelect multi label={f.label} value={filters[f.key] || ""} onChange={(v) => setFilter(f.key, v)} options={f.options?.(options) || []} labels={f.labels} numeric={f.numeric} counts={countsFor(f, f.options?.(options) || [])} countsLoading={!countsReady(f)} onNeedCounts={() => ensureFacet(f.key)} countsSig={sigFor(f.key)} grouped={f.grouped} subOnly={f.subOnly} />
                     ) : f.kind === "text" ? (
                       <TextFilter label={f.label} value={filters[f.key] || ""} onChange={(v) => setFilter(f.key, v)} placeholder={f.placeholder} />
                     ) : (
