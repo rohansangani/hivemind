@@ -91,13 +91,6 @@ async function computeFacets(table: "accounts" | "contacts", body: Body, include
       return sub ? `(c_cat = ${esc(cat)} AND c_sub = ${esc(sub)})` : `c_cat = ${esc(cat)}`;
     }).join(" OR ") + ")";
   }
-  const sub = multiValues(body.subIndustryGroup);
-  if (sub.length) {
-    pred.subIndustryGroup = "(" + sub.map((g) => {
-      const [cat, s] = g.split(INDUSTRY_SEP);
-      return s ? `(c_cat = ${esc(cat)} AND c_sub = ${esc(s)})` : "false";
-    }).join(" OR ") + ")";
-  }
   const others = (key: string) => {
     const p = Object.entries(pred).filter(([k]) => k !== key).map(([, v]) => v);
     return p.length ? p.join(" AND ") : "true";
@@ -106,7 +99,7 @@ async function computeFacets(table: "accounts" | "contacts", body: Body, include
   const want = (key: string) => !only || only.includes(key);
   // Only materialise the columns something reads: the requested facets plus every active filter's column.
   const needCol = (f: Facet) => want(f.key) || !!pred[f.key];
-  const needInd = want("industryGroup") || want("subIndustryGroup") || !!pred.industryGroup || !!pred.subIndustryGroup;
+  const needInd = want("industryGroup") || !!pred.industryGroup;
   const cols = [...facets.filter(needCol).map((f) => `${f.expr} AS ${colOf(f)}`), ...(needInd ? ["industry_category AS c_cat", "industry_subcategory AS c_sub"] : [])].join(", ") || "1 AS c_none";
   const branches: string[] = [];
   for (const f of facets) {
@@ -118,9 +111,6 @@ async function computeFacets(table: "accounts" | "contacts", body: Body, include
   if (want("industryGroup")) {
     branches.push(`SELECT 'industryGroup' k, c_cat v, count(*)::int n FROM t WHERE c_cat IS NOT NULL AND c_cat <> '' AND ${others("industryGroup")} GROUP BY 2`);
     branches.push(`SELECT 'industryGroup' k, c_cat || ${esc(INDUSTRY_SEP)} || c_sub v, count(*)::int n FROM t WHERE c_cat IS NOT NULL AND c_cat <> '' AND c_sub IS NOT NULL AND c_sub <> '' AND ${others("industryGroup")} GROUP BY 2`);
-  }
-  if (want("subIndustryGroup")) {
-    branches.push(`SELECT 'subIndustryGroup' k, c_cat || ${esc(INDUSTRY_SEP)} || c_sub v, count(*)::int n FROM t WHERE c_cat IS NOT NULL AND c_cat <> '' AND c_sub IS NOT NULL AND c_sub <> '' AND ${others("subIndustryGroup")} GROUP BY 2`);
   }
   if (!branches.length) return {};
 

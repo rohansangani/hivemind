@@ -1390,8 +1390,6 @@ interface FilterField {
   counts?: (o: RadarOptions | null) => Record<string, number> | undefined;
   /** Options are "Category" / "Category › Sub" — render as a grouped tree. */
   grouped?: boolean;
-  /** With `grouped`: categories are non-selectable headers; only the subcategories under them can be picked. */
-  subOnly?: boolean;
   placeholder?: string;
 }
 interface FilterGroup { id: string; label: string; icon: string; fields: FilterField[] }
@@ -1407,7 +1405,6 @@ const SEGMENT_FIELDS = (sources: (o: RadarOptions | null) => string[], sourceCou
 // Clean, categorised firmographics (generated columns — raw values stay untouched in the DB).
 const FIRMO_FIELDS: FilterField[] = [
   { key: "industryGroup", label: "Industry", kind: "select", grouped: true, options: (o) => o?.industryGroups || [], counts: (o) => o?.industryGroupCounts },
-  { key: "subIndustryGroup", label: "Sub-industry", kind: "select", grouped: true, subOnly: true, options: (o) => o?.industryGroups || [], counts: (o) => o?.industryGroupCounts },
   { key: "employeeBucket", label: "Employees", kind: "select", options: (o) => o?.employeeBuckets || [], counts: (o) => o?.employeeBucketCounts },
   { key: "revenueBucket", label: "Annual revenue (USD)", kind: "select", options: (o) => o?.revenueBuckets || [], counts: (o) => o?.revenueBucketCounts },
   { key: "monthlyRevenueBucket", label: "Monthly revenue (USD)", kind: "select", options: (o) => o?.monthlyRevenueBuckets || [], counts: (o) => o?.monthlyRevenueBucketCounts },
@@ -1463,11 +1460,9 @@ const CONTACT_FILTER_GROUPS: FilterGroup[] = [
 const firstNum = (v: string) => { const m = v.replace(/,/g, "").match(/\d+(\.\d+)?/); return m ? parseFloat(m[0]) * (/b/i.test(v.slice(0, 12)) ? 1e9 : /m/i.test(v.slice(0, 12)) ? 1e6 : /k/i.test(v.slice(0, 12)) ? 1e3 : 1) : Number.MAX_VALUE; };
 
 /** Dropdown with a search box — long lists (industries, countries, owners) stay usable. */
-function SearchSelect({ value, onChange, options, labels, numeric, label, counts, countsLoading, onNeedCounts, countsSig, grouped, subOnly, multi }: {
+function SearchSelect({ value, onChange, options, labels, numeric, label, counts, countsLoading, onNeedCounts, countsSig, grouped, multi }: {
   value: string; onChange: (v: string) => void; options: string[]; labels?: Record<string, string>; numeric?: boolean; label: string;
   counts?: Record<string, number>; grouped?: boolean;
-  /** With `grouped`: category rows are headers only (not selectable) — pick subcategories under them. */
-  subOnly?: boolean;
   /** Counts for the current filters are still being computed: show a shimmer instead of numbers. */
   countsLoading?: boolean;
   /** Called when the list is open and its counts (for `countsSig`) aren't loaded yet — the parent fetches just this dropdown's counts. */
@@ -1496,12 +1491,9 @@ function SearchSelect({ value, onChange, options, labels, numeric, label, counts
     : counts && !grouped ? options.map((o, i) => [o, i] as const).sort((a, b) => (counts[b[0]] ?? 0) - (counts[a[0]] ?? 0) || a[1] - b[1]).map((x) => x[0])
     : options;
   const needle = q.trim().toLowerCase();
-  // Sub-only: searching matches "Category › Sub" (so typing a category lists all its subs); headers vanish while searching.
-  const matches = needle
-    ? sorted.filter((o) => (subOnly ? isSub(o) && o.toLowerCase().includes(needle) : text(o).toLowerCase().includes(needle)))
-    : subOnly ? sorted.filter((o, i) => isSub(o) || sorted[i + 1]?.startsWith(o + INDUSTRY_SEP)) : sorted;
+  const matches = needle ? sorted.filter((o) => text(o).toLowerCase().includes(needle)) : sorted;
   const shown = matches.slice(0, 300);
-  const items = ["", ...shown.filter((o) => !subOnly || isSub(o))];
+  const items = ["", ...shown];
   const selected = multi ? splitMulti(value) : value ? [value] : [];
   const isOn = (o: string) => (o ? selected.includes(o) : selected.length === 0);
   const pick = (v: string) => {
@@ -1538,23 +1530,12 @@ function SearchSelect({ value, onChange, options, labels, numeric, label, counts
         <div className={`radar-palette absolute left-0 top-full mt-1 z-40 w-full ${grouped ? "min-w-[320px]" : "min-w-[240px]"} rounded-xl border border-[var(--hm-border)] bg-[var(--hm-surface)] overflow-hidden`}>
           <div className="p-2 border-b border-[var(--hm-border)]">
             <input type="text" autoFocus value={q} onChange={(e) => { setQ(e.target.value); setHi(0); }} onKeyDown={onKey}
-              placeholder={subOnly ? `Search ${options.filter((o) => o.includes(INDUSTRY_SEP)).length} sub-industries…` : grouped ? `Search ${options.filter((o) => !o.includes(INDUSTRY_SEP)).length} categories & subcategories…` : `Search ${options.length.toLocaleString()} option${options.length === 1 ? "" : "s"}…`} style={{ height: 30, fontSize: 12.5, width: "100%" }} />
+              placeholder={grouped ? `Search ${options.filter((o) => !o.includes(INDUSTRY_SEP)).length} categories & subcategories…` : `Search ${options.length.toLocaleString()} option${options.length === 1 ? "" : "s"}…`} style={{ height: 30, fontSize: 12.5, width: "100%" }} />
           </div>
           <div ref={listRef} className="max-h-[260px] overflow-y-auto py-1">
-            {["", ...shown].map((o) => {
-              if (subOnly && o && !isSub(o)) {
-                const subTotal = counts ? shown.filter((x) => x.startsWith(o + INDUSTRY_SEP)).reduce((n, x) => n + (counts[x] ?? 0), 0) : null;
-                return (
-                  <div key={o} className="mt-1 border-t border-[var(--hm-border-light)] px-3 pt-2 pb-1 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--hm-text-tertiary)] first:mt-0 first:border-t-0">
-                    <span className="truncate">{text(o)}</span>
-                    {subTotal != null && !countsLoading && <span className="ml-auto font-normal tabular-nums normal-case tracking-normal">{subTotal.toLocaleString()}</span>}
-                  </div>
-                );
-              }
-              const i = items.indexOf(o);
-              return (
+            {items.map((o, i) => (
               <button key={o || "__any"} data-i={i} type="button" onMouseEnter={() => setHi(i)} onClick={() => pick(o)}
-                className={`w-full text-left px-3 py-1.5 text-[12.5px] flex items-center gap-2 ${o && counts?.[o] === 0 && !isOn(o) ? "opacity-45" : ""} ${i === hi ? "bg-[var(--hm-bg-tertiary)]" : ""} ${grouped && !subOnly && o && !isSub(o) && i > 1 && !needle ? "mt-1 border-t border-[var(--hm-border-light)] pt-2" : ""} ${o && isOn(o) ? "font-semibold text-[var(--hm-text)]" : !o ? "text-[var(--hm-text-tertiary)] italic" : grouped && !isSub(o) ? "font-semibold text-[var(--hm-text)]" : "text-[var(--hm-text-secondary)]"}`}>
+                className={`w-full text-left px-3 py-1.5 text-[12.5px] flex items-center gap-2 ${o && counts?.[o] === 0 && !isOn(o) ? "opacity-45" : ""} ${i === hi ? "bg-[var(--hm-bg-tertiary)]" : ""} ${grouped && o && !isSub(o) && i > 1 && !needle ? "mt-1 border-t border-[var(--hm-border-light)] pt-2" : ""} ${o && isOn(o) ? "font-semibold text-[var(--hm-text)]" : !o ? "text-[var(--hm-text-tertiary)] italic" : grouped && !isSub(o) ? "font-semibold text-[var(--hm-text)]" : "text-[var(--hm-text-secondary)]"}`}>
                 {multi && o ? (
                   <span className={`w-3.5 h-3.5 flex-shrink-0 rounded border flex items-center justify-center ${isOn(o) ? "bg-[var(--hm-primary)] border-[var(--hm-primary)] text-[var(--hm-bg)]" : "border-[var(--hm-text-tertiary)]"}`}>
                     {isOn(o) && <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>}
@@ -1573,8 +1554,7 @@ function SearchSelect({ value, onChange, options, labels, numeric, label, counts
                 {o && countsLoading && <span className="radar-skel ml-auto h-3 w-9 rounded" aria-label="Calculating count" />}
                 {o && !countsLoading && counts?.[o] != null && <span className="ml-auto pl-2 text-[11px] font-normal tabular-nums text-[var(--hm-text-tertiary)]">{counts[o].toLocaleString()}</span>}
               </button>
-              );
-            })}
+            ))}
             {!matches.length && <p className="px-3 py-3 text-[12px] text-[var(--hm-text-tertiary)]">No match for “{q}”.</p>}
             {matches.length > shown.length && <p className="px-3 py-2 text-[11px] text-[var(--hm-text-tertiary)]">Showing 300 of {matches.length.toLocaleString()} — type to narrow.</p>}
           </div>
@@ -2035,7 +2015,7 @@ function DataTable<T extends { id: string }>({
                   <div key={f.key}>
                     <p className="text-[11.5px] text-[var(--hm-text-tertiary)] mb-1">{f.label}</p>
                     {f.kind === "select" ? (
-                      <SearchSelect multi label={f.label} value={filters[f.key] || ""} onChange={(v) => setFilter(f.key, v)} options={f.options?.(options) || []} labels={f.labels} numeric={f.numeric} counts={countsFor(f, f.options?.(options) || [])} countsLoading={!countsReady(f)} onNeedCounts={() => ensureFacet(f.key)} countsSig={sigFor(f.key)} grouped={f.grouped} subOnly={f.subOnly} />
+                      <SearchSelect multi label={f.label} value={filters[f.key] || ""} onChange={(v) => setFilter(f.key, v)} options={f.options?.(options) || []} labels={f.labels} numeric={f.numeric} counts={countsFor(f, f.options?.(options) || [])} countsLoading={!countsReady(f)} onNeedCounts={() => ensureFacet(f.key)} countsSig={sigFor(f.key)} grouped={f.grouped} />
                     ) : f.kind === "text" ? (
                       <TextFilter label={f.label} value={filters[f.key] || ""} onChange={(v) => setFilter(f.key, v)} placeholder={f.placeholder} />
                     ) : (
