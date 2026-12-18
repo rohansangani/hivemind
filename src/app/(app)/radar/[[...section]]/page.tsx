@@ -49,7 +49,7 @@ const SECTIONS: Array<{ id: SectionId; label: string; blurb: string }> = [
 ];
 
 /**
- * Reviewer-only banner when the Radar DB nears its 8 GB disk (spend cap on → no autoscale; Supabase turns the
+ * Reviewer-only banner when the Radar DB nears its provisioned disk (spend cap on → no autoscale past 8 GB; Supabase turns the
  * database read-only at 95%, which breaks imports, enrich and validate). See api/radar/disk.
  */
 function DiskWarning() {
