@@ -114,7 +114,10 @@ async function runMatch() {
 
     WITH u AS (
       UPDATE accounts a SET hubspot_lifecycle_stage = d.stage, hubspot_lead_status = d.status, hubspot_matched_at = now(),
-        customer = a.customer OR COALESCE(d.stage ILIKE 'customer', false)
+        customer = a.customer OR COALESCE(d.stage ILIKE 'customer', false),
+        -- first time HubSpot makes it a customer: stamp when + where from, so the Customers tab can show "new customers"
+        customer_since = CASE WHEN a.customer IS NOT TRUE AND COALESCE(d.stage ILIKE 'customer', false) THEN now() ELSE a.customer_since END,
+        customer_source = CASE WHEN a.customer IS NOT TRUE AND COALESCE(d.stage ILIKE 'customer', false) THEN 'HubSpot' ELSE a.customer_source END
       FROM hubspot_domain_stage d
       WHERE d.domain = radar_norm_domain(a.domain)
         AND (a.hubspot_lifecycle_stage IS DISTINCT FROM d.stage OR a.hubspot_lead_status IS DISTINCT FROM d.status

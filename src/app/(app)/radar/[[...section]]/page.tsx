@@ -1,7 +1,7 @@
 "use client";
 
 import { explainError } from "@/lib/radar/explainError";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, Fragment } from "react";
 import Link from "next/link";
 import { LogoLoader } from "@/components/LogoLoader";
 import { useUser } from "@/lib/UserContext";
@@ -25,6 +25,7 @@ type SectionId =
   | "dashboard"
   | "accounts"
   | "contacts"
+  | "customers"
   | "icp"
   | "upload"
   | "enrich"
@@ -38,6 +39,7 @@ const SECTIONS: Array<{ id: SectionId; label: string; blurb: string }> = [
   { id: "upload",    label: "Upload",    blurb: "Bulk import accounts and contacts from CSV." },
   { id: "accounts",  label: "Accounts",  blurb: "Browse and filter the accounts database." },
   { id: "contacts",  label: "Contacts",  blurb: "Query validated contacts across the database." },
+  { id: "customers", label: "Customers", blurb: "ClickPost customers by parent and brand — new customers from HubSpot show up here." },
   { id: "icp",       label: "ICP Base",  blurb: "Define Ideal Customer Profiles to auto-fill Enrich searches." },
   { id: "enrich",    label: "Enrich",    blurb: "Blitz → Anymail → Debounce → Anymail verify: find ICP contacts + emails for company domains." },
   { id: "validate",  label: "Validate",  blurb: "Generate email patterns, test deliverability, save confirmed emails." },
@@ -303,6 +305,7 @@ export default function RadarPage() {
             {s.id === "dashboard" ? <RadarDashboardTabs />
               : s.id === "accounts" ? <AccountsSection />
               : s.id === "contacts" ? <ContactsSection />
+              : s.id === "customers" ? <CustomersSection />
               : s.id === "icp" ? <IcpBaseSection />
               : s.id === "checkdb" ? <ExportAndCheckSection />
               : s.id === "upload" ? <UploadSection />
@@ -352,7 +355,7 @@ export default function RadarPage() {
 
 const NAV_GROUPS: Array<{ label: string; ids: SectionId[] }> = [
   { label: "Overview",  ids: ["dashboard"] },
-  { label: "Database",  ids: ["accounts", "contacts", "upload", "checkdb"] },
+  { label: "Database",  ids: ["accounts", "contacts", "customers", "upload", "checkdb"] },
   { label: "Prospect",  ids: ["enrich", "validate"] },
   { label: "Admin",     ids: ["logs", "apikeys"] },
 ];
@@ -365,6 +368,7 @@ const NAV_ICON_PATHS: Record<string, React.ReactNode> = {
   icp: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.2" /></>,
   enrich: <><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></>,
   validate: <><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z" /><path d="M8.5 12l2.5 2.5 4.5-5" /></>,
+  customers: <><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9L12 3z" /></>,
   checkdb: <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5M8.5 11l2 2 3.5-4" /></>,
   export: <><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5" /><path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" /></>,
   logs: <><path d="M8 6h13M8 12h13M8 18h13" /><circle cx="3.5" cy="6" r="1" /><circle cx="3.5" cy="12" r="1" /><circle cx="3.5" cy="18" r="1" /></>,
@@ -490,6 +494,129 @@ interface RadarActivityLogRow {
 }
 
 const ACTIVITY_LOG_PAGE_SIZE = 50;
+
+/* ── Customers: ClickPost customer list by parent → brands, plus new HubSpot customers ───────────────── */
+
+interface CustomerBrand { slug: string; domain: string; kind: string; stage: string | null }
+interface CustomerRowData {
+  account_id: string | null; domain: string | null; name: string | null; brand_count: number; stage: string | null;
+  customer_since: string | null; customer_source: string | null; vertical: string | null; mapped: boolean; contacts: number; brands: CustomerBrand[];
+}
+const CUSTOMER_KIND_LABEL: Record<string, string> = { standalone: "Own account", child_own_domain: "Brand", child_on_parent_domain: "Brand (on parent site)" };
+
+function CustomersSection() {
+  const [view, setView] = useState<"all" | "new" | "unmapped">("all");
+  const [q, setQ] = useState("");
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [rows, setRows] = useState<CustomerRowData[]>([]);
+  const [total, setTotal] = useState(0);
+  const [summary, setSummary] = useState<{ parents: number; brands: number; unmapped: number; new30: number } | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const pageSize = 50;
+
+  useEffect(() => { const t = setTimeout(() => { setQuery(q.trim()); setPage(1); }, 350); return () => clearTimeout(t); }, [q]);
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true); setError("");
+    fetch(`/api/radar/customers?view=${view}&q=${encodeURIComponent(query)}&page=${page}&pageSize=${pageSize}`)
+      .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Request failed"); return r.json(); })
+      .then((d: { rows: CustomerRowData[]; total: number; summary: { parents: number; brands: number; unmapped: number; new30: number } }) => { if (!cancelled) { setRows(d.rows || []); setTotal(d.total || 0); setSummary(d.summary || null); } })
+      .catch((e) => { if (!cancelled) setError(e.message); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [view, query, page]);
+
+  const maxPage = Math.max(1, Math.ceil(total / pageSize));
+  const rowKey = (r: CustomerRowData) => r.account_id || r.domain || r.name || "";
+  const toggleOpen = (k: string) => setOpen((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const fmtDay = (v: string | null) => (v ? new Date(v).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
+  const stageBadge = (s: string | null) => s ? <span className="text-[11px] px-2 py-0.5 rounded-md font-medium bg-[var(--hm-bg-tertiary)] text-[var(--hm-text-secondary)]">{s}</span> : <span className="text-[var(--hm-text-tertiary)]">—</span>;
+  const VIEWS: Array<[typeof view, string, number | undefined]> = [["all", "All customers", summary ? summary.parents + summary.unmapped : undefined], ["new", "New (last 30 days)", summary?.new30], ["unmapped", "Not in a customer list yet", summary?.unmapped]];
+
+  return (
+    <div className="rounded-xl border border-[var(--hm-border)] bg-[var(--hm-surface)] radar-card">
+      <div className="px-5 py-4 border-b border-[var(--hm-border)] flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <h2 className="text-[14px] font-semibold text-[var(--hm-text)]">Customers</h2>
+          <p className="text-[12.5px] text-[var(--hm-text-tertiary)] mt-0.5">
+            {summary ? `${summary.parents.toLocaleString()} parent customers · ${summary.brands.toLocaleString()} brands from the Nov 2026 customer list. ` : ""}
+            Any account HubSpot moves to lifecycle stage Customer appears here automatically with the date it became one.
+          </p>
+        </div>
+        <a href={`/api/radar/customers?view=${view}&q=${encodeURIComponent(query)}&format=csv`} className="text-[12.5px] px-3 py-1.5 rounded-lg border border-[var(--hm-border)] text-[var(--hm-text-secondary)] hover:bg-[var(--hm-surface-hover)] whitespace-nowrap">Export CSV</a>
+      </div>
+      <div className="px-5 py-3 border-b border-[var(--hm-border)] flex items-center gap-2 flex-wrap">
+        {VIEWS.map(([id, label, n]) => (
+          <button key={id} onClick={() => { setView(id); setPage(1); }} className={`text-[12.5px] px-3 py-1.5 rounded-lg border transition-colors ${view === id ? "border-[var(--hm-primary)] bg-[var(--hm-primary)] text-white" : "border-[var(--hm-border)] text-[var(--hm-text-secondary)] hover:bg-[var(--hm-surface-hover)]"}`}>
+            {label}{n !== undefined ? ` · ${n.toLocaleString()}` : ""}
+          </button>
+        ))}
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search parent, brand or domain" className="ml-auto text-[12.5px] px-3 py-1.5 rounded-lg border border-[var(--hm-border)] bg-[var(--hm-bg)] w-64 outline-none focus:border-[var(--hm-link)]" />
+      </div>
+      {loading ? (
+        <div className="flex items-center justify-center py-20"><LogoLoader size={34} /></div>
+      ) : error ? (
+        <div className="m-4 rounded-lg border border-[var(--hm-border)] bg-[var(--tag-red-bg)] p-4 text-[13px] text-[var(--tag-red-fg)]">{error}</div>
+      ) : rows.length === 0 ? (
+        <div className="py-16 text-center text-[13px] text-[var(--hm-text-tertiary)]">{view === "new" ? "No new customers in the last 30 days yet." : "No customers match."}</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-[13px]">
+            <thead>
+              <tr>
+                {["Customer", "Domain", "Brands", "HubSpot stage", "Customer since", "Source", "Vertical", "Contacts"].map((h) => (
+                  <th key={h} className="text-left text-[11px] font-semibold uppercase tracking-wide text-[var(--hm-text-tertiary)] px-4 py-2.5 border-b border-[var(--hm-border)] bg-[var(--hm-bg-secondary)] whitespace-nowrap">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const k = rowKey(r); const isOpen = open.has(k); const expandable = r.brands.length > 0;
+                return (
+                  <Fragment key={k}>
+                    <tr className={`hover:bg-[var(--hm-surface-hover)] ${expandable ? "cursor-pointer" : ""}`} onClick={() => expandable && toggleOpen(k)}>
+                      <td className="px-4 py-3 border-b border-[var(--hm-border-light)] font-medium text-[var(--hm-text)]">
+                        <span className="inline-block w-4 text-[var(--hm-text-tertiary)]">{expandable ? (isOpen ? "▾" : "▸") : ""}</span>{r.name || r.domain}
+                        {!r.mapped && <span className="ml-2 text-[11px] px-2 py-0.5 rounded-md font-medium bg-[var(--tag-yellow-bg)] text-[var(--tag-yellow-fg)]">Not mapped yet</span>}
+                      </td>
+                      <td className="px-4 py-3 border-b border-[var(--hm-border-light)] text-[var(--hm-text-secondary)]">{r.domain}</td>
+                      <td className="px-4 py-3 border-b border-[var(--hm-border-light)]">{r.brand_count || "—"}</td>
+                      <td className="px-4 py-3 border-b border-[var(--hm-border-light)]">{stageBadge(r.stage)}</td>
+                      <td className="px-4 py-3 border-b border-[var(--hm-border-light)] whitespace-nowrap">{fmtDay(r.customer_since)}</td>
+                      <td className="px-4 py-3 border-b border-[var(--hm-border-light)] text-[var(--hm-text-secondary)]">{r.customer_source || "—"}</td>
+                      <td className="px-4 py-3 border-b border-[var(--hm-border-light)]">{r.vertical || "—"}</td>
+                      <td className="px-4 py-3 border-b border-[var(--hm-border-light)]">{r.contacts.toLocaleString()}</td>
+                    </tr>
+                    {isOpen && r.brands.map((b) => (
+                      <tr key={b.slug} className="bg-[var(--hm-bg-secondary)]">
+                        <td className="pl-10 pr-4 py-2 border-b border-[var(--hm-border-light)] text-[var(--hm-text-secondary)]">{b.slug}</td>
+                        <td className="px-4 py-2 border-b border-[var(--hm-border-light)] text-[var(--hm-text-secondary)]">{b.domain}</td>
+                        <td className="px-4 py-2 border-b border-[var(--hm-border-light)] text-[var(--hm-text-tertiary)]" colSpan={2}>{CUSTOMER_KIND_LABEL[b.kind] || b.kind}</td>
+                        <td className="px-4 py-2 border-b border-[var(--hm-border-light)]" colSpan={4}>{b.stage ? stageBadge(b.stage) : null}</td>
+                      </tr>
+                    ))}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {!loading && !error && total > pageSize && (
+        <div className="px-5 py-3 flex items-center justify-between text-[12.5px] text-[var(--hm-text-secondary)]">
+          <span>{((page - 1) * pageSize + 1).toLocaleString()}–{Math.min(page * pageSize, total).toLocaleString()} of {total.toLocaleString()}</span>
+          <div className="flex gap-2">
+            <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-3 py-1 rounded-lg border border-[var(--hm-border)] disabled:opacity-40">Prev</button>
+            <button disabled={page >= maxPage} onClick={() => setPage((p) => p + 1)} className="px-3 py-1 rounded-lg border border-[var(--hm-border)] disabled:opacity-40">Next</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function RadarActivityLogSection() {
   const [rows, setRows] = useState<RadarActivityLogRow[]>([]);

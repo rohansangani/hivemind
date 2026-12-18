@@ -126,3 +126,12 @@ Steps (per-row progress markers, resumable; one tick per job at a time via `lock
 7. phone (opt) — Blitz phone. 8. save — `save_enrich2_job` (accounts by domain+vertical, contacts merged by email
    then LinkedIn within the vertical, fresh `email_status`).
 Env: `BLITZ_API_KEY`, `DEBOUNCE_API_KEY` (or `RADAR_DEBOUNCE_API_KEY`), `ANYMAIL_FINDER_API_KEY`.
+
+## Customers tab (2026-12-18)
+
+Radar → Database → **Customers**: ClickPost customers as parent → brands, plus every account HubSpot has made a customer.
+
+- **Data:** `radar_customer_map` (one row per ClickPost `customer,brand` pair: parent/brand slug + website, `kind` = `standalone` | `child_own_domain` | `child_on_parent_domain`, `parent_account_id`, `account_id`). DDL: `docs/sql/2026-12-18_radar_customers.sql`. Accounts gained `customer_since` + `customer_source`; `accounts.customer` / `parent_company` already existed.
+- **Nov 2026 list import:** 690 live rows (16 test/old rows skipped). 14 missing domains were linked to the same company on another TLD, 48 new accounts created with source `CSV Upload by MRTeam`, `customer = true`, `customer_since = 2026-11-01`, `customer_source = 'Nov 2026 customer list'`; the sheet's parent overwrote `parent_company` on child accounts. Backups: `accounts_custlist_bak_20261218` (prior customer/since/source/parent_company of every touched account), `accounts_custlist_created_20261218` (ids of the 48 new accounts).
+- **Stays current:** `/api/radar/hubspot-match` already sets `customer = true` when the HubSpot lifecycle stage is Customer; it now also stamps `customer_since = now()` and `customer_source = 'HubSpot'` the first time. Those show under **New (last 30 days)** and **Not in a customer list yet**.
+- **API:** `GET /api/radar/customers?view=all|new|unmapped&q=&page=&pageSize=` (`&format=csv` exports every matching brand).
