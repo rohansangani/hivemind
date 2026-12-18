@@ -96,9 +96,12 @@ async function runMatch() {
     return batch.length;
   });
 
+  // Old runs are purged in their OWN statement: inside the match transaction below, a timeout rolled the DELETE back
+  // too, so stale runs piled up (46M rows / 6 GB by 2026-12-19 and a Supabase Disk IO warning).
+  await radarSql(`DELETE FROM hubspot_domain_stage WHERE run_id <> '${runId}'`);
+
   const [res] = await radarSql<{ contacts_changed: number; contacts_cleared: number; accounts_changed: number; accounts_cleared: number }>(`
     BEGIN;
-    DELETE FROM hubspot_domain_stage WHERE run_id <> '${runId}';
     CREATE TEMP TABLE _hs_res (k text, n int) ON COMMIT DROP;
 
     WITH u AS (
