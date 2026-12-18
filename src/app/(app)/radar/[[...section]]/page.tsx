@@ -48,6 +48,23 @@ const SECTIONS: Array<{ id: SectionId; label: string; blurb: string }> = [
   { id: "apikeys",   label: "API Keys",  blurb: "Admin-only: create/revoke keys that let a script or integration use every Radar feature." },
 ];
 
+/**
+ * Reviewer-only banner when the Radar DB nears its 8 GB disk (spend cap on → no autoscale; Supabase turns the
+ * database read-only at 95%, which breaks imports, enrich and validate). See api/radar/disk.
+ */
+function DiskWarning() {
+  const [d, setD] = useState<{ usedGb: number; diskGb: number; pct: number; dbGb: number; walGb: number; warn: boolean } | null>(null);
+  useEffect(() => { fetch("/api/radar/disk").then((r) => (r.ok ? r.json() : null)).then(setD).catch(() => {}); }, []);
+  if (!d?.warn) return null;
+  const danger = d.pct >= 90;
+  return (
+    <div className="mb-4 rounded-xl border border-[var(--hm-border)] px-4 py-3 text-[12.5px]" style={{ background: `var(--tag-${danger ? "red" : "yellow"}-bg)`, color: `var(--tag-${danger ? "red" : "yellow"}-fg)` }}>
+      <b className="font-semibold">Radar database disk {d.pct}% full</b> — {d.usedGb} of {d.diskGb} GB (data {d.dbGb} GB, WAL {d.walGb} GB).
+      At 95% Supabase makes the database read-only and imports, enrich and validate stop. Clean up data or turn off the Supabase spend cap to let the disk grow.
+    </div>
+  );
+}
+
 export default function RadarPage() {
   const user = useUser();
   // Each tab has its own URL (/radar/accounts, /radar/contacts, …). The tab is still switched client-side
@@ -294,6 +311,7 @@ export default function RadarPage() {
 
       {/* ── Section body (scrollable, full width) ─────────────────── */}
       <div className="radar-canvas flex-1 overflow-auto px-4 md:px-7 py-6">
+        {isReviewer && <DiskWarning />}
 
         {/* ── Section body ─────────────────────────────────────────
             Every section visited this session stays mounted (hidden via CSS when not active)
